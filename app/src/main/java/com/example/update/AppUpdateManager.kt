@@ -58,7 +58,7 @@ sealed interface AppUpdateCheckState {
 object AppUpdateManager {
 
     const val GITHUB_OWNER = "MisterAli-iq"
-    const val GITHUB_REPO = "mr-keyboard"
+    const val GITHUB_REPO = "keyboard-"
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val RELEASES_PAGE_URL =

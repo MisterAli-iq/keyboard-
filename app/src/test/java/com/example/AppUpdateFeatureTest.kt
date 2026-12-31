@@ -69,12 +69,12 @@ class AppUpdateFeatureTest {
               "name": "Draft Release",
               "draft": true,
               "body": "Hidden draft",
-              "html_url": "https://github.com/MisterAli-iq/mr-keyboard/releases/tag/v2.0",
+              "html_url": "https://github.com/MisterAli-iq/keyboard-/releases/tag/v2.0",
               "assets": [
                 {
                   "name": "MrKeyboard-v2.0.apk",
                   "size": 10485760,
-                  "browser_download_url": "https://github.com/MisterAli-iq/mr-keyboard/releases/download/v2.0/MrKeyboard-v2.0.apk"
+                  "browser_download_url": "https://github.com/MisterAli-iq/keyboard-/releases/download/v2.0/MrKeyboard-v2.0.apk"
                 }
               ]
             }
@@ -88,12 +88,12 @@ class AppUpdateFeatureTest {
               "draft": false,
               "body": "تحسينات سرعة وإصلاح أخطاء",
               "published_at": "2026-12-31T10:00:00Z",
-              "html_url": "https://github.com/MisterAli-iq/mr-keyboard/releases/tag/v1.10",
+              "html_url": "https://github.com/MisterAli-iq/keyboard-/releases/tag/v1.10",
               "assets": [
                 {
                   "name": "checksums.txt",
                   "size": 512,
-                  "browser_download_url": "https://github.com/MisterAli-iq/mr-keyboard/releases/download/v1.10/checksums.txt"
+                  "browser_download_url": "https://github.com/MisterAli-iq/keyboard-/releases/download/v1.10/checksums.txt"
                 },
                 {
                   "name": "insecure.apk",
@@ -103,7 +103,7 @@ class AppUpdateFeatureTest {
                 {
                   "name": "MrKeyboard-v1.10.apk",
                   "size": 15728640,
-                  "browser_download_url": "https://github.com/MisterAli-iq/mr-keyboard/releases/download/v1.10/MrKeyboard-v1.10.apk"
+                  "browser_download_url": "https://github.com/MisterAli-iq/keyboard-/releases/download/v1.10/MrKeyboard-v1.10.apk"
                 }
               ]
             }
@@ -155,10 +155,10 @@ class AppUpdateFeatureTest {
             title = "Mr. Keyboard v2.0",
             changelog = "ميزات جديدة وتحسينات في الأداء",
             publishedAtIso = "2026-12-31T10:00:00Z",
-            apkDownloadUrl = "https://github.com/MisterAli-iq/mr-keyboard/releases/download/v2.0/MrKeyboard-v2.0.apk",
+            apkDownloadUrl = "https://github.com/MisterAli-iq/keyboard-/releases/download/v2.0/MrKeyboard-v2.0.apk",
             apkFileName = "MrKeyboard-v2.0.apk",
             apkSizeBytes = 12L * 1024L * 1024L,
-            releasePageUrl = "https://github.com/MisterAli-iq/mr-keyboard/releases/tag/v2.0"
+            releasePageUrl = "https://github.com/MisterAli-iq/keyboard-/releases/tag/v2.0"
         )
 
         composeTestRule.setContent {

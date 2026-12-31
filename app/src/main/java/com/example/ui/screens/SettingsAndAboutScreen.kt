@@ -73,7 +73,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
-import com.example.BuildConfig
 import com.example.R
 import com.example.data.preferences.AiButtonPosition
 import com.example.data.preferences.AppThemeMode

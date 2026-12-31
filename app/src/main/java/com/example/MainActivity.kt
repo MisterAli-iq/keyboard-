@@ -227,10 +227,6 @@ private fun MrKeyboardRoot(
         com.example.update.AppUpdateManager.checkForUpdatesIfDue(context)
     }
 
-    LaunchedEffect(Unit) {
-        com.example.update.AppUpdateManager.checkForUpdatesIfDue(context)
-    }
-
     LaunchedEffect(requestMicPermission) {
         if (requestMicPermission) {
             val alreadyGranted = ContextCompat.checkSelfPermission(
