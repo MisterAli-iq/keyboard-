@@ -52,10 +52,18 @@ data class AiProofreadSession(
     val alternatives: List<AiProofreadAlternative> = emptyList()
 )
 
+enum class AiOverlayMode {
+    PROOFREAD,
+    SMART_REPLY
+}
+
 @Immutable
 data class AiProofreadUiState(
+    val mode: AiOverlayMode = AiOverlayMode.PROOFREAD,
     val isProofreading: Boolean = false,
+    val isScanningScreen: Boolean = false,
     val hasActiveProofread: Boolean = false,
+    val hasActiveSmartReply: Boolean = false,
     val showAlternativesWindow: Boolean = false,
     val isLoadingAlternatives: Boolean = false,
     val selectedDialect: AiProofreadDialect = AiProofreadDialect.MSA,
@@ -64,6 +72,7 @@ data class AiProofreadUiState(
     val alternatives: List<AiProofreadAlternative> = emptyList(),
     val appliedText: String = "",
     val originalText: String = "",
+    val conversationSummary: String = "",
     val alternativesError: String? = null
 )
 

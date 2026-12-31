@@ -14,6 +14,7 @@ enum class SuggestionSource {
     LEXICON,
     SHORTCUT,
     AI,
+    AI_SMART_REPLY,
     EMOJI_WORD
 }
 

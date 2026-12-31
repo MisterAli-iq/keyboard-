@@ -61,6 +61,7 @@ object MrOverlayActions {
     const val ACTION_KEYBOARD_HIDDEN = "com.example.mr.action.KEYBOARD_HIDDEN"
     const val ACTION_SYNC_SETTINGS = "com.example.mr.action.SYNC_SETTINGS"
     const val ACTION_RELEASE_PROJECTION = "com.example.mr.action.RELEASE_PROJECTION"
+    const val ACTION_CAPTURE_SMART_REPLY_SCREEN = "com.example.mr.action.CAPTURE_SMART_REPLY_SCREEN"
 
     const val EXTRA_SCREEN_X = "extra_screen_x"
     const val EXTRA_SCREEN_Y = "extra_screen_y"
@@ -96,6 +97,9 @@ object MrCapturedTextBridge {
     private val _pendingImeTool = MutableStateFlow<com.example.data.preferences.ToolbarToolId?>(null)
     val pendingImeTool: StateFlow<com.example.data.preferences.ToolbarToolId?> = _pendingImeTool.asStateFlow()
 
+    private val _smartReplyScreenCaptureEvents = MutableSharedFlow<FrameCaptureResult>(extraBufferCapacity = 2)
+    val smartReplyScreenCaptureEvents: SharedFlow<FrameCaptureResult> = _smartReplyScreenCaptureEvents.asSharedFlow()
+
     @Volatile
     private var projectionResultCode: Int? = null
 
@@ -122,6 +126,10 @@ object MrCapturedTextBridge {
         if (text.isNotEmpty()) {
             _insertTextEvents.tryEmit(text)
         }
+    }
+
+    fun emitSmartReplyCapturedFrame(result: FrameCaptureResult) {
+        _smartReplyScreenCaptureEvents.tryEmit(result)
     }
 
     fun setFloatingPinned(pinned: Boolean) {

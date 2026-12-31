@@ -210,9 +210,11 @@ data class ImeActionCallbacks(
     val onRequestAiSuggestions: () -> Unit = {},
     val onAiProofreadTap: () -> Unit = {},
     val onAiProofreadLongPress: () -> Unit = {},
+    val onAiSmartReplyLongPress: () -> Unit = {},
     val onSelectAiProofreadAlternative: (AiProofreadAlternative) -> Unit = {},
     val onSelectAiProofreadDialect: (com.example.data.preferences.AiProofreadDialect) -> Unit = {},
     val onRetryAiProofreadAlternatives: () -> Unit = {},
+    val onRescanAiSmartReplyScreen: () -> Unit = {},
     val onDismissAiProofreadWindow: () -> Unit = {},
     val onCopySuggestion: (String) -> Unit = {},
     val onDeleteSuggestion: (String) -> Unit = {},
@@ -334,6 +336,30 @@ fun ImeKeyboardPanel(
     var forceToolsBar by remember(sessionResetToken) { mutableStateOf(false) }
     var numberRowMode by remember(sessionResetToken) { mutableStateOf(NumberRowContentMode.NUMBERS) }
     val isNumberRowShowingSuggestions = numberRowMode == NumberRowContentMode.SUGGESTIONS
+    var hasActiveSmartReplyOrScan by remember(sessionResetToken) { mutableStateOf(false) }
+    LaunchedEffect(aiProofreadUiStateFlow) {
+        if (aiProofreadUiStateFlow != null) {
+            var prevScanning = false
+            var prevActive = false
+            var prevAlternatives: List<AiProofreadAlternative> = emptyList()
+            aiProofreadUiStateFlow.collect { state ->
+                val nowScanning = state.isScanningScreen
+                val nowActive = state.hasActiveSmartReply && state.alternatives.isNotEmpty()
+                hasActiveSmartReplyOrScan = nowScanning || nowActive
+                val repliesUpdated = nowActive && (!prevActive || state.alternatives != prevAlternatives)
+                if ((nowScanning && !prevScanning) || repliesUpdated) {
+                    numberRowMode = NumberRowContentMode.SUGGESTIONS
+                    forceToolsBar = false
+                    if (panelMode != ImePanelMode.KEYS) {
+                        panelMode = ImePanelMode.KEYS
+                    }
+                }
+                prevScanning = nowScanning
+                prevActive = nowActive
+                prevAlternatives = state.alternatives
+            }
+        }
+    }
     var localMrRowDisplayOptions by remember {
         mutableStateOf(settings.mrRowDisplayOptions.distinct().take(MrRowDisplayOption.MAX_SELECTED).ifEmpty { MrRowDisplayOption.defaultSelection })
     }
@@ -820,8 +846,9 @@ fun ImeKeyboardPanel(
         val hasActiveProofread = aiProofreadUiStateFlow?.value?.hasActiveProofread == true
         if (hasActiveProofread) {
             callbacks.onAiProofreadLongPress()
+        } else {
+            callbacks.onAiSmartReplyLongPress()
         }
-        // Normal long-press on Ai displays no popup buttons per user request.
     }
 
     fun dragAiArcQuickPopup(totalDxPx: Float, totalDyPx: Float) {
@@ -1740,8 +1767,10 @@ fun ImeKeyboardPanel(
                     }
 
                     // Suggestions now live directly inside Row 0 (number row) when showNumberRow == true.
-                    // Only show the separate top bar when the number row is hidden or a transient status banner is active.
-                    if (settings.showTopBar && (!settings.showNumberRow || hasTransientTopBarStatus)) {
+                    // Only show the separate top bar when the number row is hidden (or smart replies arrive with number row hidden) or a transient status banner is active.
+                    if ((settings.showTopBar && (!settings.showNumberRow || hasTransientTopBarStatus)) ||
+                        (!settings.showNumberRow && hasActiveSmartReplyOrScan)
+                    ) {
                         ImeTopPredictionOrToolsBar(
                             suggestionsState = ImeTopBarSuggestionsState(
                                 suggestionsParam = suggestions,
@@ -2591,6 +2620,7 @@ fun ImeKeyboardPanel(
                     onSelectDialect = callbacks.onSelectAiProofreadDialect,
                     onUndoToOriginal = callbacks.onAiProofreadTap,
                     onRetryAlternatives = callbacks.onRetryAiProofreadAlternatives,
+                    onRescanScreen = callbacks.onRescanAiSmartReplyScreen,
                     onDismiss = callbacks.onDismissAiProofreadWindow,
                     modifier = Modifier.matchParentSize()
                 )
@@ -4598,8 +4628,9 @@ private fun ImeTopPredictionOrToolsBar(
 
     val isAiThinking = suggestionsState.aiThinkingFlow?.collectAsState()?.value ?: false
     val aiStatusMessage = suggestionsState.aiStatusMessageFlow?.collectAsState()?.value
+    val hasSmartReplies = visibleSuggestions.any { it.source == SuggestionSource.AI_SMART_REPLY }
 
-    val showPredictions = suggestionsState.predictionsEnabled &&
+    val showPredictions = (suggestionsState.predictionsEnabled || hasSmartReplies || isAiThinking) &&
         (visibleSuggestions.isNotEmpty() || isAiThinking || !aiStatusMessage.isNullOrBlank()) &&
         panelState.panelMode == ImePanelMode.KEYS &&
         !panelState.forceToolsBar &&
@@ -4776,32 +4807,8 @@ private fun PredictionStripBar(
             horizontalArrangement = Arrangement.spacedBy(0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!aiStatusMessage.isNullOrBlank()) {
-                item(key = "ai_status_pill") {
-                    Row(
-                        modifier = Modifier
-                            .height(30.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x33EF4444))
-                            .border(1.dp, Color(0x88EF4444), RoundedCornerShape(8.dp))
-                            .clickable(onClick = onRequestAiSuggestions)
-                            .padding(horizontal = 8.dp)
-                            .testTag("prediction_ai_error_pill"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = aiStatusMessage,
-                            color = palette.keyTextColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = CairoFontFamily,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            val isScanningOrPositiveStatus = !aiStatusMessage.isNullOrBlank() &&
+                (aiStatusMessage.startsWith("جارٍ") || aiStatusMessage.startsWith("✓") || aiStatusMessage.startsWith("↩"))
             if (isAiThinking) {
                 item(key = "ai_thinking_pill") {
                     Row(
@@ -4822,12 +4829,40 @@ private fun PredictionStripBar(
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = "يفهم السياق...",
+                            text = if (isScanningOrPositiveStatus) aiStatusMessage!! else "يفهم السياق...",
                             color = ElectricSky,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = CairoFontFamily,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else if (!aiStatusMessage.isNullOrBlank()) {
+                item(key = "ai_status_pill") {
+                    val pillBg = if (isScanningOrPositiveStatus) ElectricSky.copy(alpha = 0.16f) else Color(0x33EF4444)
+                    val pillBorder = if (isScanningOrPositiveStatus) ElectricSky.copy(alpha = 0.48f) else Color(0x88EF4444)
+                    Row(
+                        modifier = Modifier
+                            .height(30.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(pillBg)
+                            .border(1.dp, pillBorder, RoundedCornerShape(8.dp))
+                            .clickable(onClick = onRequestAiSuggestions)
+                            .padding(horizontal = 8.dp)
+                            .testTag(if (isScanningOrPositiveStatus) "prediction_ai_info_pill" else "prediction_ai_error_pill"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = aiStatusMessage,
+                            color = palette.keyTextColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = CairoFontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -4836,14 +4871,15 @@ private fun PredictionStripBar(
                 items = suggestions,
                 key = { idx, item -> "pred_${idx}_${item.source.name}_${item.text}_${item.badgeLabel}" }
             ) { i, item ->
-                val isAi = item.source == SuggestionSource.AI
+                val isSmartReply = item.source == SuggestionSource.AI_SMART_REPLY
+                val isAi = item.source == SuggestionSource.AI || isSmartReply
                 val isEmojiWord = item.source == SuggestionSource.EMOJI_WORD
                 val hasBadge = item.badgeLabel.isNotEmpty()
                 Row(
                     modifier = Modifier.fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (i > 0) {
+                    if (i > 0 && !isSmartReply) {
                         Box(
                             modifier = Modifier
                                 .width(0.8.dp)
@@ -4854,7 +4890,21 @@ private fun PredictionStripBar(
                     Row(
                         modifier = Modifier
                             .height(32.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .padding(horizontal = if (isSmartReply) 2.dp else 0.dp)
+                            .clip(RoundedCornerShape(if (isSmartReply) 10.dp else 8.dp))
+                            .then(
+                                if (isSmartReply) {
+                                    Modifier
+                                        .background(palette.accentColor.copy(alpha = 0.14f))
+                                        .border(
+                                            width = 0.9.dp,
+                                            color = palette.accentColor.copy(alpha = 0.42f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .combinedClickable(
                                 onClick = { onPickSuggestion(item) },
                                 onLongClick = { onLongPressSuggestion(item) }
@@ -4862,6 +4912,7 @@ private fun PredictionStripBar(
                             .padding(horizontal = 10.dp)
                             .testTag(
                                 when {
+                                    isSmartReply -> "prediction_smart_reply_chip_$i"
                                     isAi -> "prediction_ai_chip_$i"
                                     isEmojiWord -> "prediction_emoji_chip_$i"
                                     else -> "prediction_chip_$i"
@@ -6939,6 +6990,7 @@ private fun AiProofreadOverlayHost(
     onSelectDialect: (com.example.data.preferences.AiProofreadDialect) -> Unit,
     onUndoToOriginal: () -> Unit,
     onRetryAlternatives: () -> Unit,
+    onRescanScreen: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -6952,6 +7004,7 @@ private fun AiProofreadOverlayHost(
             onSelectDialect = onSelectDialect,
             onUndoToOriginal = onUndoToOriginal,
             onRetryAlternatives = onRetryAlternatives,
+            onRescanScreen = onRescanScreen,
             onDismiss = onDismiss,
             modifier = modifier
         )
@@ -6970,7 +7023,7 @@ private fun AiProofreadKeyVisualContent(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        if (state.isProofreading || state.isLoadingAlternatives) {
+        if (state.isProofreading || state.isScanningScreen || state.isLoadingAlternatives) {
             CircularProgressIndicator(
                 modifier = Modifier
                     .size(18.dp)
@@ -7002,6 +7055,18 @@ private fun AiProofreadKeyVisualContent(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 3.dp)
                         .testTag("key_ai_proofread_active_badge")
+                )
+            } else if (state.hasActiveSmartReply) {
+                Text(
+                    text = "✦",
+                    color = fgColor.copy(alpha = 0.92f),
+                    fontSize = 8.5.sp,
+                    lineHeight = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.dp)
+                        .testTag("key_ai_smart_reply_active_badge")
                 )
             }
         }

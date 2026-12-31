@@ -674,6 +674,7 @@ object OfflineAiProofreadEngine {
             AiProofreadDialect.IRAQI -> ensureSentenceEnding("على السريع، $chosen", endMark)
             AiProofreadDialect.EGYPTIAN -> ensureSentenceEnding("بالمختصر، $chosen", endMark)
             AiProofreadDialect.GULF -> ensureSentenceEnding("باختصار، $chosen", endMark)
+            AiProofreadDialect.SYRIAN -> ensureSentenceEnding("ع السريع، $chosen", endMark)
         }
     }
 
@@ -701,6 +702,11 @@ object OfflineAiProofreadEngine {
                 "$core، ويعطيك العافية."
             } else {
                 "لا هنت، $core$endMark"
+            }
+            AiProofreadDialect.SYRIAN -> if (alreadyPolite) {
+                "$core، ويسلمو إيديك كتير."
+            } else {
+                "لو سمحت، $core$endMark"
             }
         }
     }
@@ -731,6 +737,11 @@ object OfflineAiProofreadEngine {
             } else {
                 "حياك الله، $core$endMark"
             }
+            AiProofreadDialect.SYRIAN -> if (hasGreeting) {
+                "$core، تكرم عينك يا غالي."
+            } else {
+                "يا أهلاً وسهلاً، $core$endMark"
+            }
         }
     }
 
@@ -756,6 +767,11 @@ object OfflineAiProofreadEngine {
                 "بغيت أسألك، $core؟"
             } else {
                 "$core، وبيض الله وجهك$endMark"
+            }
+            AiProofreadDialect.SYRIAN -> if (isQuestion) {
+                "حبيت أسألك، $core؟"
+            } else {
+                "$core، ويعطيك ألف عافية$endMark"
             }
         }
     }
@@ -1249,6 +1265,23 @@ object OfflineAiProofreadEngine {
             "شكراً جزيلاً" to "يعطيك العافية",
             "متشكر جداً" to "يعطيك العافية"
         )
+        AiProofreadDialect.SYRIAN -> listOf(
+            "كيف حالك" to "كيفك",
+            "كيف حالكم" to "كيفكن",
+            "ما الأخبار" to "شو الأخبار",
+            "ما الجديد" to "شو في ما في",
+            "شكو ماكو" to "شو في ما في",
+            "عامل إيه" to "كيفك",
+            "عامل ايه" to "كيفك",
+            "لا يوجد" to "ما في",
+            "ماكو" to "ما في",
+            "مفيش" to "ما في",
+            "من فضلك" to "لو سمحت",
+            "بلا زحمة" to "لو سمحت",
+            "لا هنت" to "لو سمحت",
+            "شكراً جزيلاً" to "يسلمو كتير",
+            "عاشت إيدك" to "يسلمو إيديك"
+        )
     }
 
     private fun defaultDialectWords(dialect: AiProofreadDialect): Map<String, String> = when (dialect) {
@@ -1466,6 +1499,53 @@ object OfflineAiProofreadEngine {
             "فقط" to "بس",
             "نعم" to "إي",
             "أيوه" to "إي"
+        )
+        AiProofreadDialect.SYRIAN -> linkedMapOf(
+            "شلونك" to "كيفك",
+            "شلونكم" to "كيفكن",
+            "إزيك" to "كيفك",
+            "ازيك" to "كيفك",
+            "شحالك" to "كيفك",
+            "الآن" to "هلق",
+            "هسه" to "هلق",
+            "دلوقتي" to "هلق",
+            "الحين" to "هلق",
+            "ماكو" to "ما في",
+            "مفيش" to "ما في",
+            "جداً" to "كتير",
+            "كثيراً" to "كتير",
+            "كلش" to "كتير",
+            "وايد" to "كتير",
+            "أوي" to "كتير",
+            "هوايه" to "كتير",
+            "ماذا" to "شو",
+            "شنو" to "شو",
+            "وش" to "شو",
+            "إيه" to "شو",
+            "لماذا" to "ليش",
+            "ليه" to "ليش",
+            "أين" to "وين",
+            "فين" to "وين",
+            "جيد" to "منيح",
+            "زين" to "منيح",
+            "كويس" to "منيح",
+            "غداً" to "بكرا",
+            "باچر" to "بكرا",
+            "باجر" to "بكرا",
+            "بكرة" to "بكرا",
+            "أمس" to "امبارح",
+            "البارحة" to "امبارح",
+            "ليس" to "مو",
+            "مش" to "مو",
+            "مب" to "مو",
+            "أريد" to "بدي",
+            "عايز" to "بدي",
+            "أبغى" to "بدي",
+            "شكراً" to "يسلمو",
+            "مشكور" to "يسلمو",
+            "حسناً" to "ماشي",
+            "فقط" to "بس",
+            "نعم" to "إي"
         )
     }
 }

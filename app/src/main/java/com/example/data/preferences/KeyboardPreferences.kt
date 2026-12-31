@@ -294,10 +294,11 @@ enum class AiProofreadDialect(
     val shortLabelAr: String,
     val englishPromptName: String
 ) {
-    MSA("msa", "لهجة فصحى", "فصحى", "Modern Standard Arabic (العربية الفصحى)"),
     IRAQI("iraqi", "لهجة عراقية", "عراقية", "Iraqi Arabic dialect (اللهجة العراقية)"),
+    MSA("msa", "لهجة فصحى", "فصحى", "Modern Standard Arabic (العربية الفصحى)"),
+    GULF("gulf", "لهجة خليجية", "خليجية", "Gulf Arabic dialect (اللهجة الخليجية)"),
     EGYPTIAN("egyptian", "لهجة مصرية", "مصرية", "Egyptian Arabic dialect (اللهجة المصرية)"),
-    GULF("gulf", "لهجة خليجية", "خليجية", "Gulf Arabic dialect (اللهجة الخليجية)");
+    SYRIAN("syrian", "لهجة سورية", "سورية", "Syrian Levantine Arabic dialect (اللهجة السورية الشامية)");
 
     companion object {
         fun fromCode(code: String?): AiProofreadDialect =

@@ -1,0 +1,385 @@
+package com.example
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import com.example.data.preferences.AiProofreadDialect
+import com.example.data.preferences.KeyboardLanguage
+import com.example.data.preferences.KeyboardSettings
+import com.example.engine.AiAlternativesResult
+import com.example.engine.AiOverlayMode
+import com.example.engine.AiProofreadAlternative
+import com.example.engine.AiProofreadUiState
+import com.example.engine.AiSmartReplyEngine
+import com.example.engine.AiSmartReplyResult
+import com.example.engine.InkModelState
+import com.example.engine.SuggestionItem
+import com.example.engine.SuggestionSource
+import com.example.ime.AiProofreadAlternativesOverlay
+import com.example.ime.ImeActionCallbacks
+import com.example.ime.ImeKeyboardPanel
+import com.example.ime.KeyboardThemeStore
+import com.example.ui.theme.MrKeyboardTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class AiSmartReplyFeatureTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    @Test
+    fun `AiProofreadDialect supports all 5 requested dialects with Iraqi first and Syrian included`() {
+        assertEquals(5, AiProofreadDialect.entries.size)
+        assertEquals(AiProofreadDialect.IRAQI, AiProofreadDialect.entries.first())
+        assertEquals(AiProofreadDialect.SYRIAN, AiProofreadDialect.fromCode("syrian"))
+        assertEquals("لهجة سورية", AiProofreadDialect.SYRIAN.labelAr)
+        assertEquals("سورية", AiProofreadDialect.SYRIAN.shortLabelAr)
+
+        val iraqiPrompt = AiSmartReplyEngine.buildScreenAnalysisPrompt(
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC
+        )
+        assertTrue(iraqiPrompt.contains("اللهجة العراقية"))
+        assertTrue(iraqiPrompt.contains("شلونك"))
+        assertTrue(iraqiPrompt.contains("عاشت إيدك"))
+
+        val syrianPrompt = AiSmartReplyEngine.dialectStyleInstructions(AiProofreadDialect.SYRIAN)
+        assertTrue(syrianPrompt.contains("اللهجة السورية"))
+        assertTrue(syrianPrompt.contains("هلق"))
+    }
+
+    @Test
+    fun `AiSmartReplyEngine analyzes screen conversation JSON and regenerates across 5 dialects with caching`() = runBlocking {
+        var textCalls = 0
+        val engine = AiSmartReplyEngine(
+            visionRunner = { _, _ ->
+                """
+                {
+                  "hasConversation": true,
+                  "conversationSummary": "صديق يسألك شلونك وشكو ماكو اليوم",
+                  "lastIncomingMessage": "هلا حبيبي شلونك شكو ماكو اليوم؟",
+                  "detectedLanguage": "ar",
+                  "replies": [
+                    {"title": "طبيعي", "text": "الحمد لله تمام، إنت شلونك شكو ماكو؟"},
+                    {"title": "ودود", "text": "هلا وغلا يا غالي، كلش بخير بشوفتك!"},
+                    {"title": "مختصر", "text": "تمام الحمد لله، وإنت؟"},
+                    {"title": "مؤدب", "text": "الله يحفظك بخير الحمد لله، شلون أمورك؟"},
+                    {"title": "متفاعل", "text": "والله ماشي الحال، فاضي نلتقي اليوم؟"}
+                  ]
+                }
+                """.trimIndent()
+            },
+            textRunner = { prompt ->
+                textCalls += 1
+                if (prompt.contains("السورية")) {
+                    """
+                    {
+                      "replies": [
+                        {"title": "طبيعي", "text": "الحمد لله منيح، إنت كيفك شو أخبارك؟"},
+                        {"title": "ودود", "text": "يا أهلاً يا غالي، تمام الحمد لله!"}
+                      ]
+                    }
+                    """.trimIndent()
+                } else {
+                    """
+                    {
+                      "replies": [
+                        {"title": "طبيعي", "text": "الحمد لله بخير، كيف حالك اليوم؟"},
+                        {"title": "ودود", "text": "أهلاً بك، أنا بخير ولله الحمد!"}
+                      ]
+                    }
+                    """.trimIndent()
+                }
+            }
+        )
+
+        val bmp = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        val screenResult = engine.analyzeScreenAndSuggestReplies(
+            screenBitmap = bmp,
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC
+        )
+        assertTrue(screenResult is AiSmartReplyResult.Success)
+        val success = screenResult as AiSmartReplyResult.Success
+        assertEquals(5, success.replies.size)
+        assertEquals("الحمد لله تمام، إنت شلونك شكو ماكو؟", success.replies.first().text)
+        assertTrue(success.conversationSummary.contains("صديق"))
+
+        // Switch to Syrian dialect
+        val syrianResult = engine.regenerateRepliesForDialect(
+            conversationSummary = success.conversationSummary,
+            lastIncomingMessage = success.lastIncomingMessage,
+            detectedLanguage = success.detectedLanguage,
+            dialect = AiProofreadDialect.SYRIAN,
+            keyboardLanguage = KeyboardLanguage.ARABIC
+        )
+        assertTrue(syrianResult is AiAlternativesResult.Success)
+        val syrianReplies = (syrianResult as AiAlternativesResult.Success).alternatives
+        assertEquals(2, syrianReplies.size)
+        assertTrue(syrianReplies.first().text.contains("منيح"))
+        assertEquals(1, textCalls)
+
+        // Cached second call for Syrian dialect avoids redundant network request
+        val cachedSyrian = engine.regenerateRepliesForDialect(
+            conversationSummary = success.conversationSummary,
+            lastIncomingMessage = success.lastIncomingMessage,
+            detectedLanguage = success.detectedLanguage,
+            dialect = AiProofreadDialect.SYRIAN,
+            keyboardLanguage = KeyboardLanguage.ARABIC,
+            bypassCache = false
+        )
+        assertTrue(cachedSyrian is AiAlternativesResult.Success)
+        assertEquals(1, textCalls)
+    }
+
+    @Test
+    fun `AiProofreadAlternativesOverlay in SMART_REPLY mode shows all 5 dialects and triggers callbacks`() {
+        val selectedDialects = mutableListOf<AiProofreadDialect>()
+        val selectedReplies = mutableListOf<AiProofreadAlternative>()
+        var rescanCalls = 0
+        var retryCalls = 0
+
+        val state = AiProofreadUiState(
+            mode = AiOverlayMode.SMART_REPLY,
+            hasActiveSmartReply = true,
+            showAlternativesWindow = true,
+            selectedDialect = AiProofreadDialect.IRAQI,
+            conversationSummary = "سؤال عن موعد اللقاء الليلة",
+            alternatives = listOf(
+                AiProofreadAlternative("طبيعي", "هسه أرتب أموري وأدزلك خبر"),
+                AiProofreadAlternative("ودود", "على راسي حبيبي، نلتقي بالليل إن شاء الله")
+            )
+        )
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                AiProofreadAlternativesOverlay(
+                    state = state,
+                    language = KeyboardLanguage.ARABIC,
+                    palette = KeyboardThemeStore.paletteFor(com.example.data.preferences.KeyboardThemeId.entries.first()),
+                    onSelectAlternative = { selectedReplies.add(it) },
+                    onSelectDialect = { selectedDialects.add(it) },
+                    onUndoToOriginal = {},
+                    onRetryAlternatives = { retryCalls += 1 },
+                    onRescanScreen = { rescanCalls += 1 },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("ai_proofread_alternatives_window").assertIsDisplayed()
+        composeTestRule.onNodeWithText("ردود ذكية على المحادثة").assertIsDisplayed()
+        composeTestRule.onNodeWithText("سؤال عن موعد اللقاء الليلة").assertIsDisplayed()
+
+        // All 5 dialect chips are visible immediately in SMART_REPLY mode
+        composeTestRule.onNodeWithTag("chip_ai_dialect_iraqi").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("chip_ai_dialect_msa").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("chip_ai_dialect_gulf").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("chip_ai_dialect_egyptian").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("chip_ai_dialect_syrian").assertIsDisplayed()
+
+        // Select Syrian dialect
+        composeTestRule.onNodeWithTag("chip_ai_dialect_syrian").performClick()
+        assertEquals(listOf(AiProofreadDialect.SYRIAN), selectedDialects)
+
+        // Tap reply card 0 -> inserts reply
+        composeTestRule.onNodeWithTag("btn_ai_alt_apply_0").performClick()
+        assertEquals(1, selectedReplies.size)
+        assertEquals("هسه أرتب أموري وأدزلك خبر", selectedReplies.first().text)
+
+        // Tap rescan button in header
+        composeTestRule.onNodeWithTag("btn_ai_smart_reply_rescan").performClick()
+        assertEquals(1, rescanCalls)
+
+        // Tap generate more replies button
+        composeTestRule.onNodeWithTag("btn_ai_alt_refresh").performClick()
+        assertEquals(1, retryCalls)
+    }
+
+    @Test
+    fun `long pressing Ai triggers smart reply callback and displays smart reply chips in suggestion strip`() {
+        var smartReplyLongPresses = 0
+        var proofreadLongPresses = 0
+        val pickedSuggestions = mutableListOf<SuggestionItem>()
+        val aiUiStateFlow = MutableStateFlow(AiProofreadUiState())
+        val suggestionsFlow = MutableStateFlow<List<SuggestionItem>>(emptyList())
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                ImeKeyboardPanel(
+                    settings = KeyboardSettings(
+                        activeLanguage = KeyboardLanguage.ARABIC,
+                        showNumberRow = true,
+                        showTopBar = true
+                    ),
+                    suggestions = emptyList(),
+                    suggestionsFlow = suggestionsFlow,
+                    clipboardItems = emptyList(),
+                    imeActionLabel = "",
+                    arabicInkModelState = InkModelState.READY,
+                    englishInkModelState = InkModelState.READY,
+                    hasActiveComposingWord = false,
+                    isPreviewMode = true,
+                    aiProofreadUiStateFlow = aiUiStateFlow,
+                    callbacks = ImeActionCallbacks(
+                        onKeyText = {},
+                        onBackspace = {},
+                        onSpace = {},
+                        onEnter = {},
+                        onToggleLanguage = {},
+                        onPickSuggestion = { pickedSuggestions.add(it) },
+                        onAiProofreadLongPress = { proofreadLongPresses += 1 },
+                        onAiSmartReplyLongPress = { smartReplyLongPresses += 1 },
+                        onInsertEmoji = {},
+                        onInsertClipboardItem = {},
+                        onCopyClipboardAgain = {},
+                        onTogglePinClipboard = {},
+                        onDeleteClipboard = {},
+                        onClearUnpinnedClipboard = {},
+                        onRecognizeHandwriting = { _, _ -> emptyList<String>() to false },
+                        onDownloadInkModel = {},
+                        onSwitchHandwritingMode = {},
+                        onOpenSettings = {},
+                        onShowKeyboardPicker = {}
+                    )
+                )
+            }
+        }
+
+        // First long-press on Ai without active proofread fires onAiSmartReplyLongPress
+        composeTestRule.onNodeWithTag("key_ai_proofread").performTouchInput { down(center) }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.onNodeWithTag("key_ai_proofread").performTouchInput { up() }
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, smartReplyLongPresses)
+        assertEquals(0, proofreadLongPresses)
+        composeTestRule.onAllNodesWithTag("ai_arc_quick_popup").assertCountEquals(0)
+
+        // When smart replies arrive, suggestion strip automatically displays them
+        val replyItem = SuggestionItem(
+            text = "عاشت إيدك، هسه أشوفه",
+            source = SuggestionSource.AI_SMART_REPLY,
+            badgeLabel = "طبيعي"
+        )
+        suggestionsFlow.value = listOf(replyItem)
+        aiUiStateFlow.value = AiProofreadUiState(
+            mode = AiOverlayMode.SMART_REPLY,
+            hasActiveSmartReply = true,
+            selectedDialect = AiProofreadDialect.IRAQI,
+            alternatives = listOf(AiProofreadAlternative("طبيعي", replyItem.text))
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("key_ai_smart_reply_active_badge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("prediction_smart_reply_chip_0").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("prediction_smart_reply_chip_0").performClick()
+        assertEquals(listOf(replyItem), pickedSuggestions)
+    }
+
+    @Test
+    fun `scanning screen immediately switches number row to suggestions strip and flash overlay stays lightweight`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. Verify lightweight full-screen scan flash alpha curves and drawing safety
+        assertEquals(0f, com.example.overlay.SmartReplyScanFlashView.computeVeilAlpha(0f), 0.001f)
+        assertEquals(0f, com.example.overlay.SmartReplyScanFlashView.computeVeilAlpha(1f), 0.001f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeVeilAlpha(0.28f) in 0.05f..0.09f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeBorderAlpha(0.5f) in 0.35f..0.45f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeBeamAlpha(0.5f) in 0.18f..0.26f)
+
+        val flashView = com.example.overlay.SmartReplyScanFlashView(context)
+        flashView.layout(0, 0, 1080, 2400)
+        val canvasBitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        flashView.draw(android.graphics.Canvas(canvasBitmap))
+        canvasBitmap.recycle()
+
+        // 2. Verify text-focus instruction in multimodal prompt
+        val prompt = AiSmartReplyEngine.buildScreenAnalysisPrompt(
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC
+        )
+        assertTrue(prompt.contains("STRICT TEXT FOCUS RULES"))
+        assertTrue(prompt.contains("focusedScreenTexts"))
+
+        // 3. Verify number row immediately switches to suggestions strip when isScanningScreen starts
+        val aiUiStateFlow = MutableStateFlow(AiProofreadUiState())
+        val suggestionsFlow = MutableStateFlow<List<SuggestionItem>>(emptyList())
+        val aiThinkingFlow = MutableStateFlow(false)
+        val aiStatusFlow = MutableStateFlow<String?>(null)
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                ImeKeyboardPanel(
+                    settings = KeyboardSettings(
+                        activeLanguage = KeyboardLanguage.ARABIC,
+                        showNumberRow = true,
+                        showTopBar = true
+                    ),
+                    suggestions = emptyList(),
+                    suggestionsFlow = suggestionsFlow,
+                    aiThinkingFlow = aiThinkingFlow,
+                    aiStatusMessageFlow = aiStatusFlow,
+                    clipboardItems = emptyList(),
+                    imeActionLabel = "",
+                    arabicInkModelState = InkModelState.READY,
+                    englishInkModelState = InkModelState.READY,
+                    hasActiveComposingWord = false,
+                    isPreviewMode = true,
+                    aiProofreadUiStateFlow = aiUiStateFlow,
+                    callbacks = ImeActionCallbacks(
+                        onKeyText = {},
+                        onBackspace = {},
+                        onSpace = {},
+                        onEnter = {},
+                        onToggleLanguage = {},
+                        onPickSuggestion = {},
+                        onInsertEmoji = {},
+                        onInsertClipboardItem = {},
+                        onCopyClipboardAgain = {},
+                        onTogglePinClipboard = {},
+                        onDeleteClipboard = {},
+                        onClearUnpinnedClipboard = {},
+                        onRecognizeHandwriting = { _, _ -> emptyList<String>() to false },
+                        onDownloadInkModel = {},
+                        onSwitchHandwritingMode = {},
+                        onOpenSettings = {},
+                        onShowKeyboardPicker = {}
+                    )
+                )
+            }
+        }
+
+        // Initially Row 0 is in NUMBERS mode -> prediction_strip_bar is not shown yet
+        composeTestRule.onAllNodesWithTag("prediction_strip_bar").assertCountEquals(0)
+
+        // Start screen scan -> Row 0 immediately switches from number row to suggestions strip
+        aiThinkingFlow.value = true
+        aiStatusFlow.value = "جارٍ مسح الشاشة وفهم النصوص..."
+        aiUiStateFlow.value = AiProofreadUiState(
+            mode = AiOverlayMode.SMART_REPLY,
+            isScanningScreen = true,
+            selectedDialect = AiProofreadDialect.IRAQI
+        )
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("prediction_strip_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("prediction_ai_loading_pill").assertIsDisplayed()
+    }
+}

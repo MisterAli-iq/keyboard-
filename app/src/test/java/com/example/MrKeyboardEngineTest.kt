@@ -2367,7 +2367,7 @@ class MrKeyboardEngineTest {
         assertEquals(5, fullStatus.readyCount)
         assertTrue(fullStatus.allReady)
 
-        assertEquals(4, com.example.data.preferences.AiProofreadDialect.entries.size)
+        assertEquals(5, com.example.data.preferences.AiProofreadDialect.entries.size)
         assertEquals(
             com.example.data.preferences.AiProofreadDialect.IRAQI,
             com.example.data.preferences.AiProofreadDialect.fromCode("iraqi")
@@ -2379,6 +2379,10 @@ class MrKeyboardEngineTest {
         assertEquals(
             com.example.data.preferences.AiProofreadDialect.GULF,
             com.example.data.preferences.AiProofreadDialect.fromCode("gulf")
+        )
+        assertEquals(
+            com.example.data.preferences.AiProofreadDialect.SYRIAN,
+            com.example.data.preferences.AiProofreadDialect.fromCode("syrian")
         )
         assertEquals(
             com.example.data.preferences.AiProofreadDialect.MSA,

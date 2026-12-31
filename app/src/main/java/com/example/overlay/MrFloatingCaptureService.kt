@@ -217,6 +217,10 @@ class MrFloatingCaptureService : Service() {
                 openAndPinLensAt(rect = rect, autoTranslate = true)
             }
 
+            MrOverlayActions.ACTION_CAPTURE_SMART_REPLY_SCREEN -> {
+                captureFullScreenForSmartReply()
+            }
+
             MrOverlayActions.ACTION_PIN_FLOATING -> {
                 removeExternalDragOverlay()
                 openAndPinLensAt(rect = defaultCenterLensRect(), autoTranslate = true)
@@ -1088,6 +1092,41 @@ class MrFloatingCaptureService : Service() {
                     latestRefs.applyMessageState(result.message)
                 }
             }
+        }
+    }
+
+    private fun captureFullScreenForSmartReply() {
+        captureJob?.cancel()
+        captureJob = serviceScope.launch {
+            val outcome = if (MrScreenCaptureAccessibilityService.isReady()) {
+                delay(180L)
+                MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = null)
+            } else {
+                promoteToForeground(useMediaProjectionType = true)
+                val projection = obtainMediaProjection()
+                if (projection == null) {
+                    MrCapturedTextBridge.emitSmartReplyCapturedFrame(FrameCaptureResult.ProjectionRevoked)
+                    maybeStopIfIdle()
+                    return@launch
+                }
+                captureEngine.discardStaleFrames()
+                delay(180L)
+                val (realW, realH, realDpi) = realScreenWidthHeightDpi()
+                captureEngine.captureSingleFrameBitmapResult(
+                    mediaProjection = projection,
+                    screenWidthPx = realW,
+                    screenHeightPx = realH,
+                    densityDpi = realDpi,
+                    cropRectPx = null
+                )
+            }
+            if (outcome is FrameCaptureResult.Success) {
+                SmartReplyScanFlashOverlay.showIfPermitted(this@MrFloatingCaptureService)
+            } else if (outcome is FrameCaptureResult.ProjectionRevoked && !MrScreenCaptureAccessibilityService.isReady()) {
+                MrCapturedTextBridge.clearMediaProjectionGrant()
+            }
+            MrCapturedTextBridge.emitSmartReplyCapturedFrame(outcome)
+            maybeStopIfIdle()
         }
     }
 

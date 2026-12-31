@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
+import com.example.engine.AiOverlayMode
 import com.example.engine.AiProofreadAlternative
 import com.example.engine.AiProofreadUiState
 import com.example.ui.theme.AppIcons
@@ -75,14 +76,16 @@ fun AiProofreadAlternativesOverlay(
     onSelectDialect: (AiProofreadDialect) -> Unit = {},
     onUndoToOriginal: () -> Unit,
     onRetryAlternatives: () -> Unit,
+    onRescanScreen: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isSmartReply = state.mode == AiOverlayMode.SMART_REPLY
     val isArabicUi = language == KeyboardLanguage.ARABIC
     val titleFont = if (isArabicUi) KeyboardArabicFontFamily else KeyboardLatinFontFamily
     val cardSurfaceColor = palette.topBarColor.copy(alpha = 0.98f)
     val itemBgColor = palette.normalKeyColor.copy(alpha = 0.94f)
-    var showDialectPicker by remember { mutableStateOf(false) }
+    var showDialectPicker by remember(state.mode) { mutableStateOf(isSmartReply) }
 
     CompositionLocalProvider(
         LocalLayoutDirection provides if (isArabicUi) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -124,15 +127,29 @@ fun AiProofreadAlternativesOverlay(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isArabicUi) "اقتراحات التعديل والتصحيح" else "AI Edits & Corrections",
+                                text = when {
+                                    isSmartReply && isArabicUi -> "ردود ذكية على المحادثة"
+                                    isSmartReply -> "Smart Conversation Replies"
+                                    isArabicUi -> "اقتراحات التعديل والتصحيح"
+                                    else -> "AI Edits & Corrections"
+                                },
                                 color = palette.keyTextColor,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = titleFont,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("ai_alt_header_title")
                             )
                             val subtitle = when {
+                                isSmartReply && state.conversationSummary.isNotBlank() ->
+                                    state.conversationSummary
+                                isSmartReply && state.alternatives.isNotEmpty() ->
+                                    if (isArabicUi) {
+                                        "${state.alternatives.size} ردود مقترحة (${state.selectedDialect.shortLabelAr}) • مرّر للاختيار"
+                                    } else {
+                                        "${state.alternatives.size} smart replies • Scroll to pick"
+                                    }
                                 state.usedOfflinePack && state.alternatives.isNotEmpty() ->
                                     if (isArabicUi) {
                                         "${state.alternatives.size} اقتراحات • الحزمة المحلية بدون إنترنت"
@@ -162,7 +179,36 @@ fun AiProofreadAlternativesOverlay(
                             }
                         }
 
-                        if (state.originalText.isNotBlank()) {
+                        if (isSmartReply) {
+                            Surface(
+                                onClick = onRescanScreen,
+                                color = palette.specialKeyColor.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = palette.keyBorderColor,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .testTag("btn_ai_smart_reply_rescan")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isArabicUi) "↻ مسح الشاشة" else "↻ Re-scan",
+                                        color = palette.keyTextColor,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = titleFont,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        } else if (state.originalText.isNotBlank()) {
                             Surface(
                                 onClick = onUndoToOriginal,
                                 color = palette.specialKeyColor.copy(alpha = 0.9f),
@@ -371,7 +417,7 @@ fun AiProofreadAlternativesOverlay(
 
                     // Scrollable body
                     when {
-                        state.isLoadingAlternatives -> {
+                        state.isLoadingAlternatives || state.isScanningScreen -> {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -387,10 +433,19 @@ fun AiProofreadAlternativesOverlay(
                                 )
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = if (isArabicUi) {
-                                        "جارٍ إعداد اقتراحات التعديل (${state.selectedDialect.labelAr})..."
-                                    } else {
-                                        "Preparing suggestions (${state.selectedDialect.labelAr})..."
+                                    text = when {
+                                        state.isScanningScreen && isArabicUi ->
+                                            "جارٍ مسح الشاشة وفهم المحادثة بالذكاء الاصطناعي..."
+                                        state.isScanningScreen ->
+                                            "Scanning screen and understanding conversation..."
+                                        isSmartReply && isArabicUi ->
+                                            "جارٍ توليد ردود ذكية (${state.selectedDialect.labelAr})..."
+                                        isSmartReply ->
+                                            "Generating smart replies (${state.selectedDialect.labelAr})..."
+                                        isArabicUi ->
+                                            "جارٍ إعداد اقتراحات التعديل (${state.selectedDialect.labelAr})..."
+                                        else ->
+                                            "Preparing suggestions (${state.selectedDialect.labelAr})..."
                                     },
                                     color = palette.keyTextColor,
                                     fontSize = 12.5.sp,
@@ -500,7 +555,12 @@ fun AiProofreadAlternativesOverlay(
                                                     shape = RoundedCornerShape(6.dp)
                                                 ) {
                                                     Text(
-                                                        text = if (isArabicUi) "اقتراح ${index + 1}" else "Option ${index + 1}",
+                                                        text = when {
+                                                            isSmartReply && isArabicUi -> "رد ${index + 1}"
+                                                            isSmartReply -> "Reply ${index + 1}"
+                                                            isArabicUi -> "اقتراح ${index + 1}"
+                                                            else -> "Option ${index + 1}"
+                                                        },
                                                         color = palette.accentColor,
                                                         fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.Bold,
@@ -546,6 +606,10 @@ fun AiProofreadAlternativesOverlay(
                                                     }
                                                     Text(
                                                         text = when {
+                                                            isSmartReply && isCurrentlyApplied && isArabicUi -> "مُدرج"
+                                                            isSmartReply && isCurrentlyApplied -> "Inserted"
+                                                            isSmartReply && isArabicUi -> "إدراج"
+                                                            isSmartReply -> "Insert"
                                                             isCurrentlyApplied && isArabicUi -> "مُطبّق"
                                                             isCurrentlyApplied -> "Applied"
                                                             isArabicUi -> "اختيار"
@@ -609,7 +673,12 @@ fun AiProofreadAlternativesOverlay(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = if (isArabicUi) "توليد اقتراحات أخرى" else "Generate more options",
+                                                text = when {
+                                                    isSmartReply && isArabicUi -> "توليد ردود أخرى"
+                                                    isSmartReply -> "Generate more replies"
+                                                    isArabicUi -> "توليد اقتراحات أخرى"
+                                                    else -> "Generate more options"
+                                                },
                                                 color = palette.keyTextColor,
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,

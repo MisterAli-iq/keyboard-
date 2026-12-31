@@ -218,6 +218,7 @@ class OnDeviceAiProofreadEngine(
                 AiProofreadDialect.IRAQI -> "اللهجة العراقية الطبيعية"
                 AiProofreadDialect.EGYPTIAN -> "اللهجة المصرية الطبيعية"
                 AiProofreadDialect.GULF -> "اللهجة الخليجية الطبيعية"
+                AiProofreadDialect.SYRIAN -> "اللهجة السورية الشامية الطبيعية"
             }
             "صحح الأخطاء الإملائية والنحوية فقط في النص التالي بأسلوب $dialectHint مع الحفاظ على المعنى الأصلي كاملاً بدون شرح أو إضافات. أعد النص المصحح فقط:\n$smartPreCleaned"
         } else {

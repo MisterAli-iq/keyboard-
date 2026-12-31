@@ -463,32 +463,8 @@ internal fun NumberRowInlineSuggestionsBar(
                 horizontalArrangement = Arrangement.spacedBy(0.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!aiStatusMessage.isNullOrBlank()) {
-                    item(key = "nr_ai_status_pill") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .padding(vertical = 2.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0x33EF4444))
-                                .border(1.dp, Color(0x88EF4444), RoundedCornerShape(8.dp))
-                                .clickable(onClick = actions.onRequestAiSuggestions)
-                                .padding(horizontal = 8.dp)
-                                .testTag("prediction_ai_error_pill"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = aiStatusMessage,
-                                color = palette.keyTextColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                fontFamily = CairoFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                val isScanningOrPositiveStatus = !aiStatusMessage.isNullOrBlank() &&
+                    (aiStatusMessage.startsWith("جارٍ") || aiStatusMessage.startsWith("✓") || aiStatusMessage.startsWith("↩"))
                 if (isAiThinking) {
                     item(key = "nr_ai_thinking_pill") {
                         Row(
@@ -510,12 +486,40 @@ internal fun NumberRowInlineSuggestionsBar(
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "يفهم السياق...",
+                                text = if (isScanningOrPositiveStatus) aiStatusMessage!! else "يفهم السياق...",
                                 color = ElectricSky,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = CairoFontFamily,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                } else if (!aiStatusMessage.isNullOrBlank()) {
+                    item(key = "nr_ai_status_pill") {
+                        val pillBg = if (isScanningOrPositiveStatus) ElectricSky.copy(alpha = 0.16f) else Color(0x33EF4444)
+                        val pillBorder = if (isScanningOrPositiveStatus) ElectricSky.copy(alpha = 0.48f) else Color(0x88EF4444)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(pillBg)
+                                .border(1.dp, pillBorder, RoundedCornerShape(8.dp))
+                                .clickable(onClick = actions.onRequestAiSuggestions)
+                                .padding(horizontal = 8.dp)
+                                .testTag(if (isScanningOrPositiveStatus) "prediction_ai_info_pill" else "prediction_ai_error_pill"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = aiStatusMessage,
+                                color = palette.keyTextColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = CairoFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -853,7 +857,8 @@ private fun NumberRowSuggestionChip(
     onPick: () -> Unit,
     onLongPress: () -> Unit
 ) {
-    val isAi = item.source == SuggestionSource.AI
+    val isSmartReply = item.source == SuggestionSource.AI_SMART_REPLY
+    val isAi = item.source == SuggestionSource.AI || isSmartReply
     val isEmojiWord = item.source == SuggestionSource.EMOJI_WORD
     val hasBadge = item.badgeLabel.isNotEmpty()
 
@@ -861,7 +866,7 @@ private fun NumberRowSuggestionChip(
         modifier = Modifier.fillMaxHeight(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (index > 0) {
+        if (index > 0 && !isSmartReply) {
             Box(
                 modifier = Modifier
                     .width(0.8.dp)
@@ -872,7 +877,21 @@ private fun NumberRowSuggestionChip(
         Row(
             modifier = Modifier
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(8.dp))
+                .padding(horizontal = if (isSmartReply) 2.dp else 0.dp, vertical = if (isSmartReply) 3.dp else 0.dp)
+                .clip(RoundedCornerShape(if (isSmartReply) 10.dp else 8.dp))
+                .then(
+                    if (isSmartReply) {
+                        Modifier
+                            .background(palette.accentColor.copy(alpha = 0.14f))
+                            .border(
+                                width = 0.9.dp,
+                                color = palette.accentColor.copy(alpha = 0.42f),
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                    } else {
+                        Modifier
+                    }
+                )
                 .combinedClickable(
                     onClick = onPick,
                     onLongClick = onLongPress
@@ -880,6 +899,7 @@ private fun NumberRowSuggestionChip(
                 .padding(horizontal = 10.dp)
                 .testTag(
                     when {
+                        isSmartReply -> "prediction_smart_reply_chip_$index"
                         isAi -> "prediction_ai_chip_$index"
                         isEmojiWord -> "prediction_emoji_chip_$index"
                         else -> "prediction_chip_$index"
@@ -900,7 +920,7 @@ private fun NumberRowSuggestionChip(
                 Text(
                     text = item.badgeLabel,
                     color = when (item.source) {
-                        SuggestionSource.AI, SuggestionSource.LEARNED -> palette.accentColor
+                        SuggestionSource.AI, SuggestionSource.AI_SMART_REPLY, SuggestionSource.LEARNED -> palette.accentColor
                         else -> palette.accentColor
                     },
                     fontSize = 9.5.sp,
