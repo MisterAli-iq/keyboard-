@@ -1,0 +1,6 @@
+{
+  "name": "Mr. Keyboard",
+  "description": "لوحة مفاتيح أندرويد احترافية ثنائية اللغة (العربية والإنجليزية) مع دعم اللهجة العراقية، الحافظة، الإيموجي، الكتابة اليدوية، وتخصيص الخلفية — تطوير ✪Mister Ali",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

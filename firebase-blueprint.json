@@ -1,0 +1,277 @@
+{
+  "entities": {
+    "CloudKeyboardSettings": {
+      "title": "CloudKeyboardSettings",
+      "description": "Synced user keyboard preferences and theme/size/sound settings for Mr. Keyboard",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID"
+        },
+        "activeLanguage": {
+          "type": "string",
+          "enum": ["ar", "en"]
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["system", "dark", "light"]
+        },
+        "keyboardThemeId": {
+          "type": "string"
+        },
+        "backgroundPreset": {
+          "type": "string",
+          "enum": ["default", "preset_obsidian", "preset_oasis", "custom_file"]
+        },
+        "backgroundBlur": {
+          "type": "number"
+        },
+        "backgroundDarkness": {
+          "type": "number"
+        },
+        "keyOpacity": {
+          "type": "number"
+        },
+        "keyboardHeightDp": {
+          "type": "number"
+        },
+        "keySizeScale": {
+          "type": "number"
+        },
+        "keyTextScale": {
+          "type": "number"
+        },
+        "bottomBarHeightDp": {
+          "type": "number"
+        },
+        "vibrationEnabled": {
+          "type": "boolean"
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "soundProfile": {
+          "type": "string",
+          "enum": ["soft_click", "mechanical", "crystal", "wooden", "bubble"]
+        },
+        "soundVolume": {
+          "type": "number"
+        },
+        "distinctSpaceDeleteSound": {
+          "type": "boolean"
+        },
+        "autoCorrectEnabled": {
+          "type": "boolean"
+        },
+        "predictionsEnabled": {
+          "type": "boolean"
+        },
+        "iraqiDialectEnabled": {
+          "type": "boolean"
+        },
+        "handwritingMode": {
+          "type": "string",
+          "enum": ["pad", "overlay"]
+        },
+        "recentEmojis": {
+          "type": "array",
+          "description": "Recent emojis list (max 30)"
+        },
+        "spacebarCursorSwipeEnabled": {
+          "type": "boolean"
+        },
+        "backspaceSwipeDeleteEnabled": {
+          "type": "boolean"
+        },
+        "oneHandedModeEnabled": {
+          "type": "boolean"
+        },
+        "oneHandedSide": {
+          "type": "string",
+          "enum": ["right", "left"]
+        },
+        "floatingKeyboardEnabled": {
+          "type": "boolean"
+        },
+        "floatingOffsetXFraction": {
+          "type": "number"
+        },
+        "floatingOffsetYDp": {
+          "type": "number"
+        },
+        "glideTypingEnabled": {
+          "type": "boolean"
+        },
+        "fancyFontStyle": {
+          "type": "string",
+          "enum": ["off", "kashida", "ornate", "bold_serif", "script", "bubble", "monospace"]
+        },
+        "incognitoModeEnabled": {
+          "type": "boolean"
+        },
+        "dynamicColorEnabled": {
+          "type": "boolean"
+        },
+        "toolbarOrder": {
+          "type": "string",
+          "description": "Comma-separated toolbar tool IDs"
+        },
+        "toolbarVisibleTools": {
+          "type": "string",
+          "description": "Comma-separated visible toolbar tool IDs"
+        },
+        "hiddenSuggestions": {
+          "type": "array",
+          "description": "Normalized words hidden from suggestions (max 500)"
+        },
+        "userBigramsEncoded": {
+          "type": "string",
+          "description": "Encoded learned next-word bigram pairs"
+        },
+        "aiSuggestionsEnabled": {
+          "type": "boolean",
+          "description": "Whether context-understanding AI keyboard suggestions are enabled"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "activeLanguage",
+        "themeMode",
+        "keyboardThemeId",
+        "backgroundPreset",
+        "backgroundBlur",
+        "backgroundDarkness",
+        "keyOpacity",
+        "keyboardHeightDp",
+        "keySizeScale",
+        "keyTextScale",
+        "bottomBarHeightDp",
+        "vibrationEnabled",
+        "soundEnabled",
+        "soundProfile",
+        "soundVolume",
+        "distinctSpaceDeleteSound",
+        "autoCorrectEnabled",
+        "predictionsEnabled",
+        "iraqiDialectEnabled",
+        "handwritingMode",
+        "recentEmojis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudClipboardItem": {
+      "title": "CloudClipboardItem",
+      "description": "Synced clipboard entry belonging to an authenticated user",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID"
+        },
+        "text": {
+          "type": "string",
+          "description": "Copied text content"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "timestampMs": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "text",
+        "pinned",
+        "timestampMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudLearnedWord": {
+      "title": "CloudLearnedWord",
+      "description": "User-learned typing word synced with Google account for personalized predictions",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Google user UID"
+        },
+        "word": {
+          "type": "string",
+          "description": "Display form of the learned word"
+        },
+        "normalizedWord": {
+          "type": "string",
+          "description": "Normalized lookup key"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["ar", "en"]
+        },
+        "frequency": {
+          "type": "integer"
+        },
+        "lastUsedMs": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp())"
+        }
+      },
+      "required": [
+        "userId",
+        "word",
+        "normalizedWord",
+        "language",
+        "frequency",
+        "lastUsedMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/CloudKeyboardSettings" },
+      "description": "User-scoped keyboard preferences synced via Google Sign-In"
+    },
+    "/users/{userId}/clipboard/{clipId}": {
+      "schema": { "$ref": "#/entities/CloudClipboardItem" },
+      "description": "User-scoped clipboard history entries synced via Google Sign-In"
+    },
+    "/users/{userId}/learned_words/{wordId}": {
+      "schema": { "$ref": "#/entities/CloudLearnedWord" },
+      "description": "User-scoped learned typing vocabulary synced via Google Sign-In"
+    }
+  }
+}

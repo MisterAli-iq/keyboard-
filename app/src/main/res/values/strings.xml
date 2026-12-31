@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mr. Keyboard</string>
+    <string name="ime_service_label">Mr. Keyboard</string>
+    <string name="subtype_arabic">العربية (Mr. Keyboard)</string>
+    <string name="subtype_english">English (Mr. Keyboard)</string>
+    <string name="developer_credit">✪Mister Ali</string>
+    <string name="mr_qs_tile_label">ترجمة Mr</string>
+    <string name="mr_accessibility_capture_label">ترجمة Mr العائمة (إذن دائم)</string>
+    <string name="mr_accessibility_capture_summary">التقاط شاشة دائم مرة واحدة للترجمة العائمة دون إعادة طلب الإذن</string>
+    <string name="mr_accessibility_capture_description">يُستخدم فقط لالتقاط لقطة شاشة فورية داخل مربع الترجمة العائمة عند تحريكه أو الضغط عليه، ليحفظ النظام الإذن بشكل دائم مرة واحدة فقط دون إعادة طلب تسجيل الشاشة. لا يقرأ كلمات المرور ولا يجمع أي بيانات في الخلفية.</string>
+</resources>

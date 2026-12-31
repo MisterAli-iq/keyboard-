@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Keycap rounded frame (transparent background, monochrome tintable) -->
+    <path
+        android:pathData="M37,29 H71 A8,8 0 0 1 79,37 V71 A8,8 0 0 1 71,79 H37 A8,8 0 0 1 29,71 V37 A8,8 0 0 1 37,29 Z"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.2"
+        android:strokeLineJoin="round" />
+
+    <!-- Bold geometric "M" -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36,64 V42 H41 L45,51 L49,42 H54 V64 H49.5 V50.5 L46.2,57.8 H43.8 L40.5,50.5 V64 Z" />
+
+    <!-- Bold geometric "R" with hollow counter -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M56,64 V42 H65.5 C69.5,42 72,44.5 72,48.5 C72,51.6 70.1,53.9 67.3,54.7 L72.5,64 H67.3 L62.6,55.2 H60.5 V64 Z M60.5,46 V51.5 H64.8 C66.6,51.5 67.6,50.4 67.6,48.75 C67.6,47.1 66.6,46 64.8,46 Z" />
+</vector>

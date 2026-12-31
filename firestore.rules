@@ -1,0 +1,211 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCloudKeyboardSettings(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.activeLanguage is string && data.activeLanguage in ['ar', 'en'] &&
+             data.themeMode is string && data.themeMode in ['system', 'dark', 'light'] &&
+             data.keyboardThemeId is string && data.keyboardThemeId.size() >= 1 && data.keyboardThemeId.size() <= 40 &&
+             data.backgroundPreset is string && data.backgroundPreset in ['default', 'preset_obsidian', 'preset_oasis', 'custom_file'] &&
+             data.backgroundBlur is number && data.backgroundBlur >= 0 && data.backgroundBlur <= 25 &&
+             data.backgroundDarkness is number && data.backgroundDarkness >= 0 && data.backgroundDarkness <= 0.85 &&
+             data.keyOpacity is number && data.keyOpacity >= 0.25 && data.keyOpacity <= 1.0 &&
+             data.keyboardHeightDp is number && data.keyboardHeightDp >= 190 && data.keyboardHeightDp <= 440 &&
+             data.keySizeScale is number && data.keySizeScale >= 0.75 && data.keySizeScale <= 1.15 &&
+             data.keyTextScale is number && data.keyTextScale >= 0.75 && data.keyTextScale <= 1.60 &&
+             data.bottomBarHeightDp is number && data.bottomBarHeightDp >= 36 && data.bottomBarHeightDp <= 62 &&
+             data.vibrationEnabled is bool &&
+             data.soundEnabled is bool &&
+             data.soundProfile is string && data.soundProfile in ['soft_click', 'mechanical', 'crystal', 'wooden', 'bubble'] &&
+             data.soundVolume is number && data.soundVolume >= 0.1 && data.soundVolume <= 1.0 &&
+             data.distinctSpaceDeleteSound is bool &&
+             data.autoCorrectEnabled is bool &&
+             data.predictionsEnabled is bool &&
+             data.iraqiDialectEnabled is bool &&
+             data.handwritingMode is string && data.handwritingMode in ['pad', 'overlay'] &&
+             data.recentEmojis is list && data.recentEmojis.size() <= 100 &&
+             (data.recentEmojis.size() == 0 || data.recentEmojis[0] is string) &&
+             (!('spacebarCursorSwipeEnabled' in data) || data.spacebarCursorSwipeEnabled is bool) &&
+             (!('backspaceSwipeDeleteEnabled' in data) || data.backspaceSwipeDeleteEnabled is bool) &&
+             (!('swipeDeleteMode' in data) || (data.swipeDeleteMode is string && data.swipeDeleteMode in ['words', 'characters'])) &&
+             (!('showNumberRow' in data) || data.showNumberRow is bool) &&
+             (!('showTopBar' in data) || data.showTopBar is bool) &&
+             (!('oneHandedModeEnabled' in data) || data.oneHandedModeEnabled is bool) &&
+             (!('oneHandedSide' in data) || (data.oneHandedSide is string && data.oneHandedSide in ['right', 'left'])) &&
+             (!('floatingKeyboardEnabled' in data) || data.floatingKeyboardEnabled is bool) &&
+             (!('floatingOffsetXFraction' in data) || (data.floatingOffsetXFraction is number && data.floatingOffsetXFraction >= 0 && data.floatingOffsetXFraction <= 1.0)) &&
+             (!('floatingOffsetYDp' in data) || (data.floatingOffsetYDp is number && data.floatingOffsetYDp >= 0 && data.floatingOffsetYDp <= 120)) &&
+             (!('glideTypingEnabled' in data) || data.glideTypingEnabled is bool) &&
+             (!('fancyFontStyle' in data) || (data.fancyFontStyle is string && data.fancyFontStyle in ['off', 'kashida', 'ornate', 'bold_serif', 'script', 'bubble', 'monospace'])) &&
+             (!('incognitoModeEnabled' in data) || data.incognitoModeEnabled is bool) &&
+             (!('dynamicColorEnabled' in data) || data.dynamicColorEnabled is bool) &&
+             (!('toolbarOrder' in data) || (data.toolbarOrder is string && data.toolbarOrder.size() <= 200)) &&
+             (!('toolbarVisibleTools' in data) || (data.toolbarVisibleTools is string && data.toolbarVisibleTools.size() <= 200)) &&
+             (!('shortcutsEnabled' in data) || data.shortcutsEnabled is bool) &&
+             (!('shortcutsAutoExpandOnSpaceOrEnter' in data) || data.shortcutsAutoExpandOnSpaceOrEnter is bool) &&
+             (!('textShortcutsJson' in data) || (data.textShortcutsJson is string && data.textShortcutsJson.size() <= 12000)) &&
+             (!('hiddenSuggestions' in data) || (data.hiddenSuggestions is list && data.hiddenSuggestions.size() <= 500 && (data.hiddenSuggestions.size() == 0 || data.hiddenSuggestions[0] is string))) &&
+             (!('userBigramsEncoded' in data) || (data.userBigramsEncoded is string && data.userBigramsEncoded.size() <= 30000)) &&
+             (!('aiSuggestionsEnabled' in data) || data.aiSuggestionsEnabled is bool) &&
+             (!('aiButtonPosition' in data) || (data.aiButtonPosition is string && data.aiButtonPosition in ['center_letters', 'number_row', 'bottom_settings', 'hidden'])) &&
+             (!('aiProofreadDialect' in data) || (data.aiProofreadDialect is string && data.aiProofreadDialect in ['msa', 'iraqi', 'egyptian', 'gulf'])) &&
+             (!('disableEmojiSuggestions' in data) || data.disableEmojiSuggestions is bool);
+    }
+
+    function isValidCloudClipboardItem(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 4000 &&
+             data.pinned is bool &&
+             data.timestampMs is int && data.timestampMs > 0;
+    }
+
+    function isValidCloudLearnedWord(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.word is string && data.word.size() >= 1 && data.word.size() <= 60 &&
+             data.normalizedWord is string && data.normalizedWord.size() >= 1 && data.normalizedWord.size() <= 60 &&
+             data.language is string && data.language in ['ar', 'en'] &&
+             data.frequency is int && data.frequency >= 1 && data.frequency <= 50000 &&
+             data.lastUsedMs is int && data.lastUsedMs > 0;
+    }
+
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwner(userId) && isValidId(settingId) && settingId == 'keyboard';
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(settingId) &&
+                       settingId == 'keyboard' &&
+                       incoming().keys().hasAll([
+                         'userId', 'activeLanguage', 'themeMode', 'keyboardThemeId',
+                         'backgroundPreset', 'backgroundBlur', 'backgroundDarkness', 'keyOpacity',
+                         'keyboardHeightDp', 'keySizeScale', 'keyTextScale', 'bottomBarHeightDp',
+                         'vibrationEnabled', 'soundEnabled', 'soundProfile', 'soundVolume',
+                         'distinctSpaceDeleteSound', 'autoCorrectEnabled', 'predictionsEnabled',
+                         'iraqiDialectEnabled', 'handwritingMode', 'recentEmojis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'activeLanguage', 'themeMode', 'keyboardThemeId',
+                         'backgroundPreset', 'backgroundBlur', 'backgroundDarkness', 'keyOpacity',
+                         'keyboardHeightDp', 'keySizeScale', 'keyTextScale', 'bottomBarHeightDp',
+                         'vibrationEnabled', 'soundEnabled', 'soundProfile', 'soundVolume',
+                         'distinctSpaceDeleteSound', 'autoCorrectEnabled', 'predictionsEnabled',
+                         'iraqiDialectEnabled', 'handwritingMode', 'recentEmojis',
+                         'spacebarCursorSwipeEnabled', 'backspaceSwipeDeleteEnabled',
+                         'swipeDeleteMode', 'showNumberRow', 'showTopBar',
+                         'oneHandedModeEnabled', 'oneHandedSide',
+                         'floatingKeyboardEnabled', 'floatingOffsetXFraction', 'floatingOffsetYDp',
+                         'glideTypingEnabled', 'fancyFontStyle', 'incognitoModeEnabled',
+                         'dynamicColorEnabled', 'toolbarOrder', 'toolbarVisibleTools',
+                         'shortcutsEnabled', 'shortcutsAutoExpandOnSpaceOrEnter', 'textShortcutsJson',
+                         'hiddenSuggestions', 'userBigramsEncoded', 'aiSuggestionsEnabled', 'aiButtonPosition',
+                         'aiProofreadDialect', 'disableEmojiSuggestions',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCloudKeyboardSettings(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(settingId) &&
+                       settingId == 'keyboard' &&
+                       isValidCloudKeyboardSettings(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'activeLanguage', 'themeMode', 'keyboardThemeId',
+                         'backgroundPreset', 'backgroundBlur', 'backgroundDarkness', 'keyOpacity',
+                         'keyboardHeightDp', 'keySizeScale', 'keyTextScale', 'bottomBarHeightDp',
+                         'vibrationEnabled', 'soundEnabled', 'soundProfile', 'soundVolume',
+                         'distinctSpaceDeleteSound', 'autoCorrectEnabled', 'predictionsEnabled',
+                         'iraqiDialectEnabled', 'handwritingMode', 'recentEmojis',
+                         'spacebarCursorSwipeEnabled', 'backspaceSwipeDeleteEnabled',
+                         'swipeDeleteMode', 'showNumberRow', 'showTopBar',
+                         'oneHandedModeEnabled', 'oneHandedSide',
+                         'floatingKeyboardEnabled', 'floatingOffsetXFraction', 'floatingOffsetYDp',
+                         'glideTypingEnabled', 'fancyFontStyle', 'incognitoModeEnabled',
+                         'dynamicColorEnabled', 'toolbarOrder', 'toolbarVisibleTools',
+                         'shortcutsEnabled', 'shortcutsAutoExpandOnSpaceOrEnter', 'textShortcutsJson',
+                         'hiddenSuggestions', 'userBigramsEncoded', 'aiSuggestionsEnabled', 'aiButtonPosition',
+                         'aiProofreadDialect', 'disableEmojiSuggestions',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(settingId) && settingId == 'keyboard';
+    }
+
+    match /users/{userId}/clipboard/{clipId} {
+      allow get: if isOwner(userId) && isValidId(clipId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(clipId) &&
+                       incoming().keys().hasAll(['userId', 'text', 'pinned', 'timestampMs', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'text', 'pinned', 'timestampMs', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCloudClipboardItem(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(clipId) &&
+                       isValidCloudClipboardItem(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['text', 'pinned', 'timestampMs', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(clipId);
+    }
+
+    match /users/{userId}/learned_words/{wordId} {
+      allow get: if isOwner(userId) && isValidId(wordId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(wordId) &&
+                       incoming().keys().hasAll(['userId', 'word', 'normalizedWord', 'language', 'frequency', 'lastUsedMs', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'word', 'normalizedWord', 'language', 'frequency', 'lastUsedMs', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidCloudLearnedWord(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(wordId) &&
+                       isValidCloudLearnedWord(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().normalizedWord == existing().normalizedWord &&
+                       incoming().language == existing().language &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['word', 'frequency', 'lastUsedMs', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(wordId);
+    }
+  }
+}
