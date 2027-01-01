@@ -6,7 +6,6 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.data.ai.PersonalGeminiClient
-import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -335,7 +334,8 @@ class AiProofreadEngine internal constructor(
                     prompt = llmPrompt,
                     systemInstruction = "أنت مدقق لغوي محترف. أعد النص المصحّح فقط بدون أي شرح أو مقدمات أو علامات تنصيص.",
                     temperature = 0.25,
-                    maxOutputTokens = 512
+                    maxOutputTokens = 512,
+                    preferFast = true
                 )
             }.getOrNull()
             if (!llmOutput.isNullOrBlank()) {
@@ -453,15 +453,29 @@ class AiProofreadEngine internal constructor(
             }
         }
 
-        // Fast offline path: immediately run Smart Offline + On-Device Gemini Nano hybrid pipeline
-        if (!online) {
-            tryOfflineProofread(originalText, language, dialect)?.let { offlineRes ->
-                synchronized(cacheLock) {
-                    proofreadCache[cacheKey] = CachedProofread(offlineRes.correctedText, true, offlineRes.tier)
+        // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        if (cloudProofreadRunner == null) {
+            val mode = (appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull())
+                ?.getExecutionMode() ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST) {
+                tryOfflineProofread(originalText, language, dialect)?.let { offlineRes ->
+                    synchronized(cacheLock) {
+                        proofreadCache[cacheKey] = CachedProofread(offlineRes.correctedText, true, offlineRes.tier)
+                    }
+                    return offlineRes
                 }
-                return offlineRes
+                if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY || !online) {
+                    return AiProofreadResult.Error(OFFLINE_PACK_MISSING_MSG)
+                }
+            } else if (!online) {
+                tryOfflineProofread(originalText, language, dialect)?.let { offlineRes ->
+                    synchronized(cacheLock) {
+                        proofreadCache[cacheKey] = CachedProofread(offlineRes.correctedText, true, offlineRes.tier)
+                    }
+                    return offlineRes
+                }
+                return AiProofreadResult.Error(OFFLINE_PACK_MISSING_MSG)
             }
-            return AiProofreadResult.Error(OFFLINE_PACK_MISSING_MSG)
         }
 
         val prompt = buildProofreadPrompt(
@@ -471,20 +485,8 @@ class AiProofreadEngine internal constructor(
         )
 
         return try {
-            val personalKey = if (cloudProofreadRunner == null) PersonalGeminiConfig.getApiKey(appContext) else ""
             val rawJson = when {
                 cloudProofreadRunner != null -> cloudProofreadRunner.invoke(prompt)
-                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
-                    apiKey = personalKey,
-                    prompt = prompt + "\n\nReturn ONLY JSON: {\"correctedText\":\"...\"}",
-                    systemInstruction = "Expert Arabic & English keyboard proofreader. Fix spelling, typos, hamza, and grammar while respecting the requested dialect. Return ONLY JSON {\"correctedText\":\"...\"}.",
-                    bitmap = null,
-                    expectJson = true,
-                    temperature = 0.15f,
-                    maxOutputTokens = 2048,
-                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
-                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS + 4_000L
-                )
                 else -> {
                     runWithFallback(
                         primary = fastPrimaryProofreadModel,
@@ -593,15 +595,29 @@ class AiProofreadEngine internal constructor(
             }
         }
 
-        // Fast offline path when internet is unavailable
-        if (!online) {
-            tryOfflineAlternatives(originalText, currentCorrection, language, dialect)?.let { offlineRes ->
-                synchronized(cacheLock) {
-                    alternativesCache[cacheKey] = CachedAlternatives(offlineRes.alternatives, true, offlineRes.tier)
+        // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        if (cloudAlternativesRunner == null) {
+            val mode = (appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull())
+                ?.getExecutionMode() ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST) {
+                tryOfflineAlternatives(originalText, currentCorrection, language, dialect)?.let { offlineRes ->
+                    synchronized(cacheLock) {
+                        alternativesCache[cacheKey] = CachedAlternatives(offlineRes.alternatives, true, offlineRes.tier)
+                    }
+                    return offlineRes
                 }
-                return offlineRes
+                if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY || !online) {
+                    return AiAlternativesResult.Error(OFFLINE_PACK_MISSING_MSG)
+                }
+            } else if (!online) {
+                tryOfflineAlternatives(originalText, currentCorrection, language, dialect)?.let { offlineRes ->
+                    synchronized(cacheLock) {
+                        alternativesCache[cacheKey] = CachedAlternatives(offlineRes.alternatives, true, offlineRes.tier)
+                    }
+                    return offlineRes
+                }
+                return AiAlternativesResult.Error(OFFLINE_PACK_MISSING_MSG)
             }
-            return AiAlternativesResult.Error(OFFLINE_PACK_MISSING_MSG)
         }
 
         val prompt = buildAlternativesPrompt(
@@ -612,20 +628,8 @@ class AiProofreadEngine internal constructor(
         )
 
         return try {
-            val personalKey = if (cloudAlternativesRunner == null) PersonalGeminiConfig.getApiKey(appContext) else ""
             val rawJson = when {
                 cloudAlternativesRunner != null -> cloudAlternativesRunner.invoke(prompt)
-                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
-                    apiKey = personalKey,
-                    prompt = prompt + "\n\nReturn ONLY JSON: {\"alternatives\":[{\"title\":\"...\",\"text\":\"...\"}]}",
-                    systemInstruction = "Expert Arabic & English editor. Return 2 to 6 distinct revisions matching the target dialect strictly as JSON {\"alternatives\":[{\"title\":\"...\",\"text\":\"...\"}]}.",
-                    bitmap = null,
-                    expectJson = true,
-                    temperature = 0.45f,
-                    maxOutputTokens = 2048,
-                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
-                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS + 4_000L
-                )
                 else -> {
                     runWithFallback(
                         primary = fastPrimaryAlternativesModel,

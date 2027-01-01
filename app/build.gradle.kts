@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.mrkeyboard.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 7
-    versionName = "1.6"
+    versionCode = 8
+    versionName = "1.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -88,6 +88,8 @@ android {
     jniLibs {
       useLegacyPackaging = true
       excludes += setOf(
+        "**/armeabi-v7a/**",
+        "**/libLiteRtClGlAccelerator.so",
         "**/x86/*.so",
         "**/mips/*.so",
         "**/mips64/*.so"
@@ -104,6 +106,7 @@ android {
         "META-INF/maven/**",
         "META-INF/proguard/**",
         "META-INF/com.android.tools/**",
+        "META-INF/third_party_licenses/**",
         "kotlin-tooling-metadata.json",
         "DebugProbesKt.bin",
         "google/**/*.proto",

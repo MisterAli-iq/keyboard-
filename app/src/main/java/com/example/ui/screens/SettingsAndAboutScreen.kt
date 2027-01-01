@@ -152,6 +152,7 @@ fun SettingsAndAboutScreen(
     onDisableEmojiSuggestionsChange: (Boolean) -> Unit = {},
     onAiSuggestionsChange: (Boolean) -> Unit = {},
     onAiButtonPositionChange: (AiButtonPosition) -> Unit = {},
+    onAiExecutionModeChange: (com.example.data.preferences.AiExecutionMode) -> Unit = {},
     aiSuggestionsUiState: AiSuggestionsUiState = AiSuggestionsUiState.Idle,
     onTestAiSuggestions: (String) -> Unit = {},
     onClearAiTest: () -> Unit = {},
@@ -997,8 +998,30 @@ fun SettingsAndAboutScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    PersonalGeminiConnectionCard(
-                        onShowMessage = onShowMessage
+                    Text(
+                        text = "وضع تشغيل أدوات الذكاء:",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.data.preferences.AiExecutionMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = settings.aiExecutionMode == mode,
+                                onClick = { onAiExecutionModeChange(mode) },
+                                label = { Text(mode.labelAr, style = MaterialTheme.typography.labelMedium) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("chip_ai_mode_${mode.code}")
+                            )
+                        }
+                    }
+                    Text(
+                        text = settings.aiExecutionMode.shortDescAr,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EmeraldSuccess
                     )
                     AiSuggestionsTestCard(
                         uiState = aiSuggestionsUiState,

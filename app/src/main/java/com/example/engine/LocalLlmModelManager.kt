@@ -194,6 +194,11 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
     @Volatile
     private var activeEngineVariant: LocalLlmModelVariant? = null
 
+    @Volatile
+    private var nativeLibLoadResult: Boolean? = null
+
+    private val nativeLibLock = Any()
+
     private fun prefs(): SharedPreferences? = runCatching {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }.getOrNull()
@@ -251,13 +256,30 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
 
     fun isAutoUnloadIdleEnabled(): Boolean = prefs()?.getBoolean(KEY_AUTO_UNLOAD_IDLE, true) ?: true
 
+    fun getExecutionMode(): com.example.data.preferences.AiExecutionMode =
+        com.example.data.preferences.AiExecutionMode.fromCode(
+            prefs()?.getString(KEY_EXECUTION_MODE, com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST.code)
+        )
+
+    fun setExecutionMode(mode: com.example.data.preferences.AiExecutionMode) {
+        prefs()?.edit()?.putString(KEY_EXECUTION_MODE, mode.code)?.apply()
+    }
+
     fun isReadyToRun(): Boolean =
         isDeviceSupported64Bit() && isEnabled() && (isInstalled(selectedVariant()) || installedVariants().isNotEmpty())
 
-    private fun resolveBestInstalledVariant(): LocalLlmModelVariant? {
+    private fun resolveBestInstalledVariant(preferFast: Boolean = false): LocalLlmModelVariant? {
+        val installed = installedVariants()
+        if (installed.isEmpty()) return null
+        if (installed.size > 1) {
+            return if (preferFast) {
+                LocalLlmModelVariant.LITE_QWEN3_0_6B.takeIf { it in installed } ?: selectedVariant()
+            } else {
+                LocalLlmModelVariant.FULL_QWEN25_1_5B.takeIf { it in installed } ?: selectedVariant()
+            }
+        }
         val selected = selectedVariant()
-        if (isInstalled(selected)) return selected
-        return LocalLlmModelVariant.entries.firstOrNull { isInstalled(it) }
+        return if (selected in installed) selected else installed.first()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -566,9 +588,9 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         }
     }
 
-    suspend fun ensureEngineLoaded(): Engine? = withContext(Dispatchers.Default) {
+    suspend fun ensureEngineLoaded(preferFast: Boolean = false): Engine? = withContext(Dispatchers.Default) {
         if (!isReadyToRun()) return@withContext null
-        val targetVariant = resolveBestInstalledVariant() ?: return@withContext null
+        val targetVariant = resolveBestInstalledVariant(preferFast) ?: return@withContext null
         activeEngine?.let { existing ->
             if (activeEngineVariant == targetVariant) {
                 idleUnloadJob?.cancel()
@@ -586,9 +608,17 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
             if (!isReadyToRun()) return@withLock null
             _status.value = _status.value.copy(
                 isInitializing = true,
-                statusMessage = "جارٍ تشغيل ${targetVariant.displayNameAr}..."
+                statusMessage = "جارٍ إيقاظ الذكاء المحلي (${targetVariant.shortLabelAr})..."
             )
             return@withLock try {
+                if (!ensureNativeLibraryLoaded()) {
+                    _status.value = _status.value.copy(
+                        isInitializing = false,
+                        isLoaded = false,
+                        errorMessage = "تعذّر تحميل محرك الذكاء المحلي (المكتبة الأصلية غير متاحة على هذا الجهاز)."
+                    )
+                    return@withLock null
+                }
                 if (!cacheDir.exists()) cacheDir.mkdirs()
                 runCatching { Engine.setNativeMinLogSeverity(LogSeverity.ERROR) }
                 val config = EngineConfig(
@@ -620,6 +650,30 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         }
     }
 
+    /**
+     * Pre-loads `LiteRt` and `litertlm_jni` via [System.loadLibrary] BEFORE touching any
+     * `com.google.ai.edge.litertlm.*` class. This prevents `NativeLibraryLoader.load()` from
+     * probing `nativeCheckLoaded()` while unloaded (which logs an ART `E/` "No implementation
+     * found" error even when caught) and guards against genuine link errors.
+     */
+    private fun ensureNativeLibraryLoaded(): Boolean {
+        nativeLibLoadResult?.let { return it }
+        synchronized(nativeLibLock) {
+            nativeLibLoadResult?.let { return it }
+            val loaded = try {
+                // Load shared runtime dependency first so older Android linkers resolve DT_NEEDED cleanly.
+                runCatching { System.loadLibrary("LiteRt") }
+                System.loadLibrary("litertlm_jni")
+                true
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to load native library litertlm_jni", t)
+                false
+            }
+            nativeLibLoadResult = loaded
+            return loaded
+        }
+    }
+
     suspend fun unloadEngine() = withContext(Dispatchers.Default) {
         idleUnloadJob?.cancel()
         idleUnloadJob = null
@@ -637,9 +691,10 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         systemInstruction: String = "",
         temperature: Double = 0.55,
         maxOutputTokens: Int = 512,
-        timeoutMs: Long = DEFAULT_TIMEOUT_MS
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        preferFast: Boolean = false
     ): String? = withContext(Dispatchers.Default) {
-        val engine = ensureEngineLoaded() ?: return@withContext null
+        val engine = ensureEngineLoaded(preferFast = preferFast) ?: return@withContext null
         return@withContext try {
             withTimeout(timeoutMs) {
                 val convConfig = ConversationConfig(
@@ -681,9 +736,10 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         temperature: Double = 0.65,
         maxOutputTokens: Int = 768,
         timeoutMs: Long = DEFAULT_CHAT_TIMEOUT_MS,
+        preferFast: Boolean = false,
         onPartialText: (String) -> Unit
     ): String? = withContext(Dispatchers.Default) {
-        val engine = ensureEngineLoaded() ?: return@withContext null
+        val engine = ensureEngineLoaded(preferFast = preferFast) ?: return@withContext null
         return@withContext try {
             withTimeout(timeoutMs) {
                 val initialMessages = buildList {
@@ -836,6 +892,7 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         private const val KEY_ENABLED = "local_llm_enabled"
         private const val KEY_AUTO_UNLOAD_IDLE = "local_llm_auto_unload_idle"
         private const val KEY_SELECTED_VARIANT = "local_llm_selected_variant"
+        private const val KEY_EXECUTION_MODE = "local_llm_execution_mode"
 
         const val DIR_NAME = "local_llm"
         private const val CACHE_DIR_NAME = "local_llm_cache"

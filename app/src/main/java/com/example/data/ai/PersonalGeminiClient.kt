@@ -488,11 +488,7 @@ object PersonalGeminiClient {
             "attestation" in lower || "integrity" in lower ||
             "403" in lower || "permission_denied" in lower || "unauthorized" in lower
         ) {
-            return if (includeKeyHint && !PersonalGeminiConfig.hasPersonalApiKey()) {
-                "تعذّر التحقق من أمان الجهاز (App Check) على هذا الهاتف. أضف مفتاح Gemini المجاني من الإعدادات ← الذكاء لتشغيله فوراً."
-            } else {
-                "تعذّر التحقق من أمان الجهاز (App Check)، تأكد من اتصال الإنترنت."
-            }
+            return "تعذّر الاتصال بخدمة التحقق السحابية — فعّل نموذج الذكاء المحلي من الإعدادات للعمل بدون نت."
         }
 
         if ("location is not supported" in lower || "failed_precondition" in lower || "country" in lower && "not supported" in lower) {
@@ -528,13 +524,7 @@ object PersonalGeminiClient {
         }?.replace(Regex("\\s+"), " ")?.take(72)
 
         return if (!informative.isNullOrBlank()) {
-            if (includeKeyHint && !PersonalGeminiConfig.hasPersonalApiKey()) {
-                "$fallbackAr ($informative) — يمكنك إضافة مفتاح Gemini الشخصي من الإعدادات ← الذكاء."
-            } else {
-                "$fallbackAr ($informative)"
-            }
-        } else if (includeKeyHint && !PersonalGeminiConfig.hasPersonalApiKey()) {
-            "$fallbackAr — إذا تكررت المشكلة على الهاتف، أضف مفتاح Gemini المجاني من الإعدادات ← الذكاء."
+            "$fallbackAr ($informative)"
         } else {
             fallbackAr
         }

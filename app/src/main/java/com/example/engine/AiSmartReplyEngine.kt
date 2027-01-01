@@ -1,11 +1,11 @@
 package com.example.engine
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.data.ai.PersonalGeminiClient
-import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -73,9 +73,14 @@ sealed interface AiSmartReplyResult {
  */
 class AiSmartReplyEngine internal constructor(
     private val visionRunner: (suspend (Bitmap, String) -> String)? = null,
-    private val textRunner: (suspend (String) -> String)? = null
+    private val textRunner: (suspend (String) -> String)? = null,
+    private val appContext: Context? = null
 ) {
-    constructor() : this(visionRunner = null, textRunner = null)
+    constructor(context: Context? = null) : this(
+        visionRunner = null,
+        textRunner = null,
+        appContext = context?.applicationContext
+    )
 
     private val systemPromptText = """
         You are Google Gemini conversational intelligence inside an Arabic/English Android keyboard ("Mr. Keyboard").
@@ -264,6 +269,25 @@ class AiSmartReplyEngine internal constructor(
             )
         }
 
+        // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        if (visionRunner == null && textRunner == null) {
+            val mode = resolveLocalLlm()?.getExecutionMode()
+                ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST && cleanVisibleText.isNotBlank()) {
+                val localResult = tryLocalLlmScreenReply(
+                    visibleScreenText = cleanVisibleText,
+                    dialect = dialect,
+                    keyboardLanguage = keyboardLanguage
+                )
+                if (localResult != null) return localResult
+            }
+            if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
+                return AiSmartReplyResult.Error(
+                    "الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات وفعّل قراءة نص الشاشة للرد بدون نت."
+                )
+            }
+        }
+
         val targetMaxSidePx = resolveVisionMaxSidePx(hasVisibleText = cleanVisibleText.isNotBlank())
         val scaledBitmap = usableBitmap?.let { scaleBitmapForVision(it, targetMaxSidePx) }
         val shouldRecycleScaled = scaledBitmap != null && scaledBitmap !== usableBitmap
@@ -275,30 +299,12 @@ class AiSmartReplyEngine internal constructor(
         )
 
         return try {
-            val personalKey = if (visionRunner == null && textRunner == null) {
-                PersonalGeminiConfig.getApiKey()
-            } else {
-                ""
-            }
             val rawJson = try {
                 when {
                     scaledBitmap != null && visionRunner != null ->
                         visionRunner.invoke(scaledBitmap, prompt)
                     scaledBitmap == null && textRunner != null ->
                         textRunner.invoke(prompt)
-                    personalKey.isNotBlank() -> {
-                        PersonalGeminiClient.generateContent(
-                            apiKey = personalKey,
-                            prompt = prompt + DIRECT_SCREEN_JSON_CONTRACT,
-                            systemInstruction = systemPromptText,
-                            bitmap = scaledBitmap,
-                            expectJson = true,
-                            temperature = 0.55f,
-                            maxOutputTokens = 2048,
-                            primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
-                            fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-                        )
-                    }
                     else -> {
                         val input = content {
                             if (scaledBitmap != null) {
@@ -388,29 +394,14 @@ class AiSmartReplyEngine internal constructor(
             visibleScreenText = visibleScreenText,
             hasScreenshotImage = scaledBitmap != null
         )
-        val personalKey = PersonalGeminiConfig.getApiKey()
-        val rawPlain = if (personalKey.isNotBlank()) {
-            PersonalGeminiClient.generateContent(
-                apiKey = personalKey,
-                prompt = plainPrompt,
-                systemInstruction = systemPromptText,
-                bitmap = scaledBitmap,
-                expectJson = false,
-                temperature = 0.55f,
-                maxOutputTokens = 1536,
-                primaryTimeoutMs = FALLBACK_TIMEOUT_MS,
-                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-            )
-        } else {
-            val input = content {
-                if (scaledBitmap != null) {
-                    image(scaledBitmap)
-                }
-                text(plainPrompt)
+        val input = content {
+            if (scaledBitmap != null) {
+                image(scaledBitmap)
             }
-            withTimeout(FALLBACK_TIMEOUT_MS) {
-                streamModelText(plainReplyModel, input)
-            }
+            text(plainPrompt)
+        }
+        val rawPlain = withTimeout(FALLBACK_TIMEOUT_MS) {
+            streamModelText(plainReplyModel, input)
         }
         return parsePlainTextRepliesFallback(rawPlain, visibleScreenText)
     }
@@ -458,21 +449,45 @@ class AiSmartReplyEngine internal constructor(
             conversationTranscript = transcriptClean
         )
 
+        // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        if (textRunner == null) {
+            val localLlm = resolveLocalLlm()
+            val mode = localLlm?.getExecutionMode() ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST && localLlm != null && localLlm.isReadyToRun()) {
+                val localRaw = runCatching {
+                    localLlm.generateText(
+                        prompt = prompt + "\nأعد 4 ردود فقط، كل رد في سطر مستقل بدون ترقيم أو مقدمات.",
+                        systemInstruction = systemPromptText,
+                        temperature = 0.65,
+                        maxOutputTokens = 384,
+                        preferFast = false
+                    )
+                }.getOrNull()
+                if (!localRaw.isNullOrBlank()) {
+                    val lines = localRaw.lines()
+                        .map { it.trim().replace(Regex("^[-•*\\d.)]+\\s*"), "").removeSurrounding("\"").trim() }
+                        .filter { it.length in 2..160 }
+                        .distinct()
+                        .take(6)
+                    if (lines.isNotEmpty()) {
+                        return AiAlternativesResult.Success(
+                            alternatives = lines.mapIndexed { idx, txt ->
+                                AiProofreadAlternative(title = "رد محلي ${idx + 1}", text = txt)
+                            },
+                            usedOfflinePack = true,
+                            tier = AiProofreadTier.ON_DEVICE_LLM
+                        )
+                    }
+                }
+            }
+            if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
+                return AiAlternativesResult.Error("الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات لتوليد الردود بدون نت.")
+            }
+        }
+
         return try {
-            val personalKey = if (textRunner == null) PersonalGeminiConfig.getApiKey() else ""
             val rawJson = when {
                 textRunner != null -> textRunner.invoke(prompt)
-                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
-                    apiKey = personalKey,
-                    prompt = prompt + DIRECT_REPLIES_JSON_CONTRACT,
-                    systemInstruction = systemPromptText,
-                    bitmap = null,
-                    expectJson = true,
-                    temperature = 0.72f,
-                    maxOutputTokens = 2048,
-                    primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
-                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-                )
                 else -> {
                     val input = content { text(prompt) }
                     runWithSplitTimeoutFailover(
@@ -545,12 +560,15 @@ class AiSmartReplyEngine internal constructor(
         }
     }
 
+    private fun resolveLocalLlm(): LocalLlmModelManager? =
+        appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull()
+
     private suspend fun tryLocalLlmScreenReply(
         visibleScreenText: String,
         dialect: AiProofreadDialect,
         keyboardLanguage: KeyboardLanguage
     ): AiSmartReplyResult.Success? {
-        val localLlm = LocalLlmModelManager.loadedOrNull() ?: return null
+        val localLlm = resolveLocalLlm() ?: return null
         if (!localLlm.isReadyToRun()) return null
         val prompt = buildPlainTextScreenFallbackPrompt(
             dialect = dialect,
@@ -563,7 +581,8 @@ class AiSmartReplyEngine internal constructor(
                 prompt = prompt,
                 systemInstruction = systemPromptText,
                 temperature = 0.55,
-                maxOutputTokens = 512
+                maxOutputTokens = 512,
+                preferFast = false
             )
         }.getOrNull() ?: return null
         val parsed = parsePlainTextRepliesFallback(raw, visibleScreenText)

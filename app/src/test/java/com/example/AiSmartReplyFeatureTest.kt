@@ -680,8 +680,8 @@ class AiSmartReplyFeatureTest {
             t = IllegalStateException("Firebase AppCheck token failed: HTTP 403 PERMISSION_DENIED"),
             fallbackAr = "تعذّر فهم المحادثة واقتراح الردود."
         )
-        assertTrue(appCheckDiag.contains("App Check"))
-        assertTrue(appCheckDiag.contains("مفتاح Gemini"))
+        assertTrue(appCheckDiag.contains("الذكاء المحلي"))
+        assertTrue(!appCheckDiag.contains("مفتاح Gemini"))
 
         val regionDiag = com.example.data.ai.PersonalGeminiClient.diagnoseArabicError(
             t = com.example.data.ai.PersonalGeminiHttpException(
@@ -709,20 +709,11 @@ class AiSmartReplyFeatureTest {
         )
         assertEquals("متصل", extracted)
 
-        // 4. Personal key save, mask, and clear via config & Compose card
+        // 4. Personal key config clear works cleanly (API key UI card has been removed from Settings)
         com.example.data.ai.PersonalGeminiConfig.setApiKey(context, "AIzaSyTestFakeKey1234567890")
         assertTrue(com.example.data.ai.PersonalGeminiConfig.hasPersonalApiKey(context))
         assertEquals("AIzaSy••••••7890", com.example.data.ai.PersonalGeminiConfig.maskedKeyPreview(context))
-
-        composeTestRule.setContent {
-            MrKeyboardTheme {
-                com.example.ui.screens.PersonalGeminiConnectionCard()
-            }
-        }
-        composeTestRule.onNodeWithTag("card_personal_gemini_connection").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("btn_test_gemini_connection").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("btn_clear_gemini_key").assertIsDisplayed().performClick()
-        composeTestRule.waitForIdle()
+        com.example.data.ai.PersonalGeminiConfig.clearApiKey(context)
         assertEquals(false, com.example.data.ai.PersonalGeminiConfig.hasPersonalApiKey(context))
     }
 

@@ -301,31 +301,18 @@ class TranslatorEngine(private val appContext: Context? = null) {
     }
 
     private suspend fun runStreamingWithFallback(prompt: String): String? {
-        val personalKey = com.example.data.ai.PersonalGeminiConfig.getApiKey(appContext)
-        if (personalKey.isNotBlank()) {
-            return try {
-                com.example.data.ai.PersonalGeminiClient.generateContent(
-                    apiKey = personalKey,
+        val localLlm = appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull()
+        if (localLlm != null && localLlm.isReadyToRun()) {
+            val localOut = runCatching {
+                localLlm.generateText(
                     prompt = prompt,
-                    systemInstruction = "Ultra-fast accurate bilingual translator between Arabic (including Iraqi, Gulf, Egyptian, Levantine dialects) and English. Return ONLY the translated text.",
-                    bitmap = null,
-                    expectJson = false,
-                    temperature = 0.1f,
-                    maxOutputTokens = 1024,
-                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
-                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-                ).takeIf { it.isNotBlank() }
-            } catch (e: CancellationException) {
-                if (e is TimeoutCancellationException) {
-                    currentCoroutineContext().ensureActive()
-                    null
-                } else {
-                    throw e
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "Personal key translator failed", t)
-                null
-            }
+                    systemInstruction = "Accurate bilingual translator between Arabic (including Iraqi, Gulf, Egyptian, Levantine dialects) and English. Return ONLY the translated text.",
+                    temperature = 0.15,
+                    maxOutputTokens = 512,
+                    preferFast = true
+                )
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (localOut != null) return localOut
         }
         try {
             val primaryText = withTimeout(FAST_PRIMARY_TIMEOUT_MS) {

@@ -143,9 +143,18 @@ class LocalLlmFeatureTest {
             }
         }
 
-        // 1. Fresh state & variant selection
+        // 1. Fresh state, privacy badge & variant selection
         composeTestRule.onNodeWithTag("card_local_llm_download").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("badge_local_llm_privacy").assertIsDisplayed()
         composeTestRule.onNodeWithText("نموذج الذكاء المحلي الكامل").assertIsDisplayed()
+        assertEquals(
+            com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST,
+            com.example.data.preferences.AiExecutionMode.fromCode("unknown")
+        )
+        assertEquals(
+            com.example.data.preferences.AiExecutionMode.LOCAL_ONLY,
+            com.example.data.preferences.AiExecutionMode.fromCode("local_only")
+        )
         composeTestRule.onNodeWithTag("chip_llm_variant_qwen3_0_6b").performClick()
         assertEquals(listOf(LocalLlmModelVariant.LITE_QWEN3_0_6B), selectedVariants)
         composeTestRule.onNodeWithTag("btn_download_local_llm").performClick()

@@ -158,10 +158,10 @@ class MrKeyboardService :
 
     private fun safeCloudRepository(): CloudSyncRepository? = cloudRepositoryDelegate
     private val predictionEngine = PredictionEngine()
-    private val aiSuggestionEngine = AiSuggestionEngine()
+    private val aiSuggestionEngine by lazy { AiSuggestionEngine(applicationContext) }
     private val aiProofreadEngine by lazy { AiProofreadEngine(applicationContext) }
-    private val aiSmartReplyEngine by lazy { AiSmartReplyEngine() }
-    private val geminiChatEngine by lazy { GeminiChatEngine() }
+    private val aiSmartReplyEngine by lazy { AiSmartReplyEngine(applicationContext) }
+    private val geminiChatEngine by lazy { GeminiChatEngine(applicationContext) }
     private lateinit var handwritingEngine: HandwritingEngine
     private lateinit var translatorEngine: TranslatorEngine
     private lateinit var voiceController: VoiceInputController

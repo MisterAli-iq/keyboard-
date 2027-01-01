@@ -56,7 +56,6 @@ class MrKeyboardApp : Application() {
         super.onCreate()
         // Ultra-fast startup: only lightweight in-memory flags run here.
         // No Room DB, no DataStore reads, no fonts, no LLM, no packs, no Settings are loaded until visibly needed.
-        com.example.data.ai.PersonalGeminiConfig.init(this)
         DevicePerformanceProfile.init(this)
     }
 

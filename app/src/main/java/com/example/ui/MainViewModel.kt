@@ -107,7 +107,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val handwritingEngine by lazy { HandwritingEngine(application) }
     private val voicePackManager by lazy { OfflineVoicePackManager.getInstance(application) }
     private val predictionEngine by lazy { PredictionEngine() }
-    private val aiSuggestionEngine by lazy { AiSuggestionEngine() }
+    private val aiSuggestionEngine by lazy { AiSuggestionEngine(app) }
 
     @Volatile
     private var soundPlayerInstance: KeyboardSoundPlayer? = null
@@ -551,6 +551,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDisableEmojiSuggestions(disabled: Boolean) = viewModelScope.launch { repository.setDisableEmojiSuggestions(disabled) }
     fun setAiSuggestionsEnabled(enabled: Boolean) = viewModelScope.launch { repository.setAiSuggestionsEnabled(enabled) }
     fun setAiButtonPosition(position: AiButtonPosition) = viewModelScope.launch { repository.setAiButtonPosition(position) }
+    fun setAiExecutionMode(mode: com.example.data.preferences.AiExecutionMode) = viewModelScope.launch {
+        localLlmModelManager.setExecutionMode(mode)
+        repository.setAiExecutionMode(mode)
+    }
     fun setIraqiDialectEnabled(enabled: Boolean) = viewModelScope.launch { repository.setIraqiDialectEnabled(enabled) }
     fun setPerformanceMode(mode: PerformanceMode) = viewModelScope.launch {
         com.example.ime.DevicePerformanceProfile.updateUserMode(mode)

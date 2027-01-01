@@ -1,9 +1,9 @@
 package com.example.engine
 
+import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.data.ai.PersonalGeminiClient
-import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -74,9 +74,13 @@ sealed interface GeminiChatTurnResult {
  *   summarize, or answer any question right inside the keyboard.
  */
 class GeminiChatEngine internal constructor(
-    private val chatStreamRunner: (suspend (history: List<Pair<String, String>>, prompt: String, onPartial: (String) -> Unit) -> String)? = null
+    private val chatStreamRunner: (suspend (history: List<Pair<String, String>>, prompt: String, onPartial: (String) -> Unit) -> String)? = null,
+    private val appContext: Context? = null
 ) {
-    constructor() : this(chatStreamRunner = null)
+    constructor(context: Context? = null) : this(
+        chatStreamRunner = null,
+        appContext = context?.applicationContext
+    )
 
     private val systemPrompt = """
         أنت روبوت محادثة ذكي متطور من نوع جيمناي (Google Gemini) مدمج داخل لوحة مفاتيح «Mr. Keyboard».
@@ -140,27 +144,40 @@ class GeminiChatEngine internal constructor(
             isFirstTurn = snapshotHistory.isEmpty()
         )
 
-        return try {
-            val personalKey = if (chatStreamRunner == null) PersonalGeminiConfig.getApiKey() else ""
-            val reply = when {
-                chatStreamRunner != null ->
-                    chatStreamRunner.invoke(snapshotHistory, enrichedPrompt, onPartialText)
-                personalKey.isNotBlank() -> {
-                    val directReply = PersonalGeminiClient.generateChat(
-                        apiKey = personalKey,
+        // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        if (chatStreamRunner == null) {
+            val localLlm = appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull()
+            val mode = localLlm?.getExecutionMode() ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST && localLlm != null && localLlm.isReadyToRun()) {
+                val localReply = runCatching {
+                    localLlm.generateChatStream(
                         history = snapshotHistory,
                         prompt = enrichedPrompt,
                         systemInstruction = systemPrompt,
-                        temperature = 0.72f,
-                        maxOutputTokens = 2048,
-                        primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
-                        fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+                        preferFast = false,
+                        onPartialText = onPartialText
                     )
-                    if (directReply.isNotBlank()) {
-                        onPartialText(directReply)
+                }.getOrNull()?.trim()
+                if (!localReply.isNullOrBlank()) {
+                    synchronized(historyLock) {
+                        turnHistory.add("user" to enrichedPrompt)
+                        turnHistory.add("model" to localReply)
+                        while (turnHistory.size > MAX_HISTORY_TURNS) {
+                            turnHistory.removeAt(0)
+                        }
                     }
-                    directReply
+                    return GeminiChatTurnResult.Success(localReply)
                 }
+            }
+            if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
+                return GeminiChatTurnResult.Error("الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات لبدء الدردشة بدون نت.")
+            }
+        }
+
+        return try {
+            val reply = when {
+                chatStreamRunner != null ->
+                    chatStreamRunner.invoke(snapshotHistory, enrichedPrompt, onPartialText)
                 else -> {
                     val sdkHistory: List<Content> = snapshotHistory.map { (role, text) ->
                         content(role) { text(text) }

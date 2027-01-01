@@ -193,7 +193,7 @@ fun LocalLlmDownloadCard(
                                     val speedPart = if (status.speedFormatted.isNotBlank()) " • ${status.speedFormatted}" else ""
                                     "${status.downloadedFormatted} / ${status.totalFormatted}$speedPart"
                                 }
-                                status.isInitializing -> "جارٍ تشغيل النموذج في الذاكرة..."
+                                status.isInitializing -> "جارٍ إيقاظ الذكاء المحلي..."
                                 status.isInstalled && status.isEnabled -> "${status.modelName} • جاهز بدون نت أو مفاتيح ✓"
                                 status.isInstalled -> "${status.modelName} (${status.totalFormatted}) • متوقف مؤقتاً"
                                 status.canResume -> "تنزيل غير مكتمل (${status.downloadedFormatted} / ${status.totalFormatted})"
@@ -258,10 +258,26 @@ fun LocalLlmDownloadCard(
             }
 
             Text(
-                text = "ملف مستقل عن «ملف الإضافات الشامل». النسخة الكاملة (1.49 GB، ${LocalLlmModelVariant.FULL_QWEN25_1_5B.recommendedRamAr}) لأعلى دقة، والنسخة الخفيفة (585 MB، ${LocalLlmModelVariant.LITE_QWEN3_0_6B.recommendedRamAr}) للهواتف الأقل مساحة. يعملان بدون نت أو مفاتيح.",
+                text = "ملف مستقل عن «ملف الإضافات الشامل». النسخة الكاملة (1.49 GB، ${LocalLlmModelVariant.FULL_QWEN25_1_5B.recommendedRamAr}) للردود والدردشة، والنسخة الخفيفة (585 MB، ${LocalLlmModelVariant.LITE_QWEN3_0_6B.recommendedRamAr}) للتصحيح السريع. يعملان بدون نت أو مفاتيح.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = EmeraldSuccess.copy(alpha = 0.12f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("badge_local_llm_privacy")
+            ) {
+                Text(
+                    text = "🔒 خصوصية كاملة: رسائلك لا تغادر هاتفك عند استخدام الوضع المحلي",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldSuccess,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
 
             if (status.isDownloading || (status.canResume && !status.isInstalled)) {
                 LinearProgressIndicator(

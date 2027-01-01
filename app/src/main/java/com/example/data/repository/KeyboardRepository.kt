@@ -472,6 +472,7 @@ class KeyboardRepository(
     suspend fun setDisableEmojiSuggestions(disabled: Boolean) = preferences.setDisableEmojiSuggestions(disabled)
     suspend fun setAiSuggestionsEnabled(enabled: Boolean) = preferences.setAiSuggestionsEnabled(enabled)
     suspend fun setAiButtonPosition(position: AiButtonPosition) = preferences.setAiButtonPosition(position)
+    suspend fun setAiExecutionMode(mode: com.example.data.preferences.AiExecutionMode) = preferences.setAiExecutionMode(mode)
     suspend fun setAiProofreadDialect(dialect: AiProofreadDialect) = preferences.setAiProofreadDialect(dialect)
     suspend fun setIraqiDialectEnabled(enabled: Boolean) = preferences.setIraqiDialectEnabled(enabled)
     suspend fun setHandwritingMode(mode: HandwritingMode) = preferences.setHandwritingMode(mode)

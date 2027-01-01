@@ -288,6 +288,33 @@ enum class AiButtonPosition(val code: String, val labelAr: String) {
     }
 }
 
+enum class AiExecutionMode(
+    val code: String,
+    val labelAr: String,
+    val shortDescAr: String
+) {
+    LOCAL_ONLY(
+        code = "local_only",
+        labelAr = "محلي فقط",
+        shortDescAr = "مجاني 100% • بدون نت • خصوصية كاملة"
+    ),
+    AUTO_LOCAL_FIRST(
+        code = "auto_local",
+        labelAr = "تلقائي (محلي أولاً)",
+        shortDescAr = "يبدأ بالملف المحلي ويتحول للسحابة عند الحاجة"
+    ),
+    CLOUD_FIRST(
+        code = "cloud_first",
+        labelAr = "سحابي أولاً",
+        shortDescAr = "يتصل بالسحابة أولاً عند توفر الإنترنت"
+    );
+
+    companion object {
+        fun fromCode(code: String?): AiExecutionMode =
+            entries.firstOrNull { it.code == code } ?: AUTO_LOCAL_FIRST
+    }
+}
+
 enum class AiProofreadDialect(
     val code: String,
     val labelAr: String,
@@ -366,6 +393,7 @@ data class KeyboardSettings(
     val disableEmojiSuggestions: Boolean = false,
     val aiSuggestionsEnabled: Boolean = true,
     val aiButtonPosition: AiButtonPosition = AiButtonPosition.BOTTOM_SETTINGS_SLOT,
+    val aiExecutionMode: AiExecutionMode = AiExecutionMode.AUTO_LOCAL_FIRST,
     val aiProofreadDialect: AiProofreadDialect = AiProofreadDialect.MSA,
     val iraqiDialectEnabled: Boolean = true,
     val handwritingMode: HandwritingMode = HandwritingMode.PAD,
@@ -482,6 +510,7 @@ class KeyboardPreferences(private val context: Context) {
         val DISABLE_EMOJI_SUGGESTIONS = booleanPreferencesKey("disable_emoji_suggestions")
         val AI_SUGGESTIONS_ENABLED = booleanPreferencesKey("ai_suggestions_enabled")
         val AI_BUTTON_POSITION = stringPreferencesKey("ai_button_position")
+        val AI_EXECUTION_MODE = stringPreferencesKey("ai_execution_mode")
         val AI_PROOFREAD_DIALECT = stringPreferencesKey("ai_proofread_dialect")
         val IRAQI_DIALECT_ENABLED = booleanPreferencesKey("iraqi_dialect_enabled")
         val HANDWRITING_MODE = stringPreferencesKey("handwriting_mode")
@@ -565,6 +594,7 @@ class KeyboardPreferences(private val context: Context) {
             disableEmojiSuggestions = prefs[Keys.DISABLE_EMOJI_SUGGESTIONS] ?: false,
             aiSuggestionsEnabled = prefs[Keys.AI_SUGGESTIONS_ENABLED] ?: true,
             aiButtonPosition = AiButtonPosition.fromCode(prefs[Keys.AI_BUTTON_POSITION]),
+            aiExecutionMode = AiExecutionMode.fromCode(prefs[Keys.AI_EXECUTION_MODE]),
             aiProofreadDialect = AiProofreadDialect.fromCode(prefs[Keys.AI_PROOFREAD_DIALECT]),
             iraqiDialectEnabled = prefs[Keys.IRAQI_DIALECT_ENABLED] ?: true,
             handwritingMode = HandwritingMode.fromCode(prefs[Keys.HANDWRITING_MODE]),
@@ -743,6 +773,10 @@ class KeyboardPreferences(private val context: Context) {
                 it[Keys.SHOW_NUMBER_ROW] = true
             }
         }
+    }
+
+    suspend fun setAiExecutionMode(mode: AiExecutionMode) {
+        context.keyboardDataStore.edit { it[Keys.AI_EXECUTION_MODE] = mode.code }
     }
 
     suspend fun setAiProofreadDialect(dialect: AiProofreadDialect) {

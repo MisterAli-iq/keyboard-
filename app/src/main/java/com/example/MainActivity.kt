@@ -821,6 +821,7 @@ fun MrKeyboardAppShell(
                         onDisableEmojiSuggestionsChange = viewModel::setDisableEmojiSuggestions,
                         onAiSuggestionsChange = viewModel::setAiSuggestionsEnabled,
                         onAiButtonPositionChange = viewModel::setAiButtonPosition,
+                        onAiExecutionModeChange = viewModel::setAiExecutionMode,
                         aiSuggestionsUiState = aiSuggestionsUiState,
                         onTestAiSuggestions = viewModel::testAiContextualSuggestions,
                         onClearAiTest = viewModel::clearAiTestState,

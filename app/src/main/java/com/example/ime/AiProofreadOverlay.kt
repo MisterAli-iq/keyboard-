@@ -343,25 +343,61 @@ fun AiProofreadAlternativesOverlay(
                         }
 
                         if (state.usedOfflinePack) {
+                            val isLocalLlm = state.tier == com.example.engine.AiProofreadTier.ON_DEVICE_LLM
                             Surface(
                                 color = palette.specialKeyColor.copy(alpha = 0.85f),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .border(
                                         width = 0.8.dp,
-                                        color = palette.accentColor.copy(alpha = 0.35f),
+                                        color = palette.accentColor.copy(alpha = 0.45f),
                                         shape = RoundedCornerShape(10.dp)
                                     )
-                                    .testTag("badge_ai_alt_offline_mode")
+                                    .testTag(if (isLocalLlm) "badge_ai_result_local" else "badge_ai_alt_offline_mode")
                             ) {
                                 Text(
-                                    text = if (isArabicUi) "بدون نت" else "Offline",
+                                    text = when {
+                                        isLocalLlm && isArabicUi -> "محلي ⚡"
+                                        isLocalLlm -> "Local ⚡"
+                                        isArabicUi -> "بدون نت"
+                                        else -> "Offline"
+                                    },
                                     color = palette.accentColor,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontFamily = titleFont,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp)
                                 )
+                            }
+                        }
+
+                        if (!(state.isLoadingAlternatives || state.isScanningScreen) && state.alternatives.isNotEmpty()) {
+                            Surface(
+                                onClick = onRetryAlternatives,
+                                color = palette.specialKeyColor.copy(alpha = 0.9f),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = palette.keyBorderColor,
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .testTag("btn_ai_regenerate_improve")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (isArabicUi) "↻ تحسين" else "↻ Improve",
+                                        color = palette.keyTextColor,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = titleFont,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
