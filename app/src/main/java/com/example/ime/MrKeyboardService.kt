@@ -48,6 +48,7 @@ import com.example.MainActivity
 import com.example.MrKeyboardApp
 import com.example.R
 import com.example.data.ai.configureAppCheck
+import com.example.data.ai.prewarmAppCheckToken
 import com.example.data.cloud.CloudSyncRepository
 import com.example.data.local.LearnedWordEntity
 import com.example.data.preferences.HandwritingMode
@@ -183,6 +184,8 @@ class MrKeyboardService :
     private var smartReplyOpenOverlayWhenCaptured: Boolean = false
     @Volatile
     private var smartReplyOpenGeminiWhenCaptured: Boolean = false
+    @Volatile
+    private var pendingSmartReplyVisibleText: String = ""
     private val deletedWordsStack = SmartDeletedWordsStack()
     private val deletedUndoCountState = MutableStateFlow(0)
     private var pendingFreshDeletionSession = false
@@ -235,6 +238,7 @@ class MrKeyboardService :
     private var aiPredictionJob: Job? = null
     private var aiProofreadJob: Job? = null
     private var aiProofreadPrefetchJob: Job? = null
+    private var aiSmartReplyCaptureJob: Job? = null
     private var aiSmartReplyJob: Job? = null
     private var geminiChatJob: Job? = null
     private var aiStatusClearJob: Job? = null
@@ -276,6 +280,9 @@ class MrKeyboardService :
     override fun onCreate() {
         super.onCreate()
         configureAppCheck(this, null)
+        serviceScope.launch(Dispatchers.IO) {
+            prewarmAppCheckToken(this@MrKeyboardService)
+        }
         savedStateRegistryController.performRestore(null)
         moveLifecycleTo(Lifecycle.Event.ON_CREATE)
 
@@ -388,9 +395,12 @@ class MrKeyboardService :
 
         serviceScope.launch {
             MrCapturedTextBridge.smartReplyScreenCaptureEvents.collect { captureOutcome ->
+                val capturedVisibleText = pendingSmartReplyVisibleText
+                pendingSmartReplyVisibleText = ""
                 handleSmartReplyCapturedFrame(
                     outcome = captureOutcome,
-                    openOverlayWhenDone = smartReplyOpenOverlayWhenCaptured
+                    openOverlayWhenDone = smartReplyOpenOverlayWhenCaptured,
+                    visibleScreenText = capturedVisibleText
                 )
             }
         }
@@ -944,6 +954,7 @@ class MrKeyboardService :
         super.onStartInput(attribute, restarting)
         val incomingIdentity = AiProofreadEditorHelper.EditorIdentity.from(attribute)
         val hasActiveProofreadWork = aiProofreadJob?.isActive == true ||
+            aiSmartReplyCaptureJob?.isActive == true ||
             aiSmartReplyJob?.isActive == true ||
             activeProofreadSession != null ||
             activeSmartReplySession != null ||
@@ -970,10 +981,11 @@ class MrKeyboardService :
         suppressedAutoCorrectWord = null
         sessionRejectedAutoCorrectWords.clear()
         aiPredictionJob?.cancel()
-        aiThinkingState.value = false
         if (!preserveProofread) {
+            aiThinkingState.value = false
             aiProofreadJob?.cancel()
             aiProofreadPrefetchJob?.cancel()
+            aiSmartReplyCaptureJob?.cancel()
             aiSmartReplyJob?.cancel()
             activeProofreadSession = null
             activeSmartReplySession = null
@@ -993,6 +1005,7 @@ class MrKeyboardService :
         val resolvedInfo = info ?: currentInputEditorInfo
         val incomingIdentity = AiProofreadEditorHelper.EditorIdentity.from(resolvedInfo)
         val hasActiveProofreadWork = aiProofreadJob?.isActive == true ||
+            aiSmartReplyCaptureJob?.isActive == true ||
             aiSmartReplyJob?.isActive == true ||
             activeProofreadSession != null ||
             activeSmartReplySession != null ||
@@ -1019,10 +1032,11 @@ class MrKeyboardService :
         suppressedAutoCorrectWord = null
         sessionRejectedAutoCorrectWords.clear()
         aiPredictionJob?.cancel()
-        aiThinkingState.value = false
         if (!preserveProofread) {
+            aiThinkingState.value = false
             aiProofreadJob?.cancel()
             aiProofreadPrefetchJob?.cancel()
+            aiSmartReplyCaptureJob?.cancel()
             aiSmartReplyJob?.cancel()
             activeProofreadSession = null
             activeSmartReplySession = null
@@ -2792,6 +2806,7 @@ class MrKeyboardService :
         proofreadRestartGuardUntilMs = SystemClock.uptimeMillis() + 3000L
 
         val selectedDialect = settingsSnap.aiProofreadDialect
+        aiSmartReplyCaptureJob?.cancel()
         aiSmartReplyJob?.cancel()
         activeSmartReplySession = null
         activeProofreadSession = null
@@ -3192,6 +3207,7 @@ class MrKeyboardService :
     }
 
     private fun computeSmartReplyCropRect(): Rect? {
+        if (latestSettings.floatingKeyboardEnabled) return null
         val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return null
         val (screenW, screenH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bounds = wm.maximumWindowMetrics.bounds
@@ -3221,7 +3237,7 @@ class MrKeyboardService :
             showTemporaryAiStatus("مسح الشاشة للردود الذكية متوقف في حقول كلمات المرور")
             return
         }
-        if (aiSmartReplyJob?.isActive == true) {
+        if (aiSmartReplyCaptureJob?.isActive == true || aiSmartReplyJob?.isActive == true) {
             return
         }
 
@@ -3254,14 +3270,27 @@ class MrKeyboardService :
         showTemporaryAiStatus("جارٍ مسح الشاشة وفهم المحادثة بجيمناي...")
 
         val cropRect = computeSmartReplyCropRect()
+        val visibleTextSnapshot = if (MrScreenCaptureAccessibilityService.isReady()) {
+            MrScreenCaptureAccessibilityService.readVisibleChatTextSnapshot(maxBottomPx = cropRect?.bottom)
+        } else {
+            ""
+        }
+        pendingSmartReplyVisibleText = visibleTextSnapshot
+
         if (MrScreenCaptureAccessibilityService.isReady()) {
-            aiSmartReplyJob = serviceScope.launch(Dispatchers.IO) {
+            aiSmartReplyCaptureJob?.cancel()
+            aiSmartReplyCaptureJob = serviceScope.launch(Dispatchers.IO) {
                 val outcome = MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRect)
-                if (outcome is FrameCaptureResult.Success) {
+                if (outcome is FrameCaptureResult.Success || visibleTextSnapshot.isNotBlank()) {
                     SmartReplyScanFlashOverlay.startContinuous(this@MrKeyboardService)
                 }
                 withContext(Dispatchers.Main.immediate) {
-                    handleSmartReplyCapturedFrame(outcome = outcome, openOverlayWhenDone = openOverlayWhenDone)
+                    pendingSmartReplyVisibleText = ""
+                    handleSmartReplyCapturedFrame(
+                        outcome = outcome,
+                        openOverlayWhenDone = openOverlayWhenDone,
+                        visibleScreenText = visibleTextSnapshot
+                    )
                 }
             }
         } else {
@@ -3294,7 +3323,8 @@ class MrKeyboardService :
 
     private fun handleSmartReplyCapturedFrame(
         outcome: FrameCaptureResult,
-        openOverlayWhenDone: Boolean
+        openOverlayWhenDone: Boolean,
+        visibleScreenText: String = ""
     ) {
         val settingsSnap = latestSettings
         val targetDialect = resolvePreferredSmartReplyDialect(settingsSnap)
@@ -3304,11 +3334,22 @@ class MrKeyboardService :
                     bitmap = outcome.bitmap,
                     dialect = targetDialect,
                     language = settingsSnap.activeLanguage,
-                    openOverlayWhenDone = openOverlayWhenDone
+                    openOverlayWhenDone = openOverlayWhenDone,
+                    visibleScreenText = visibleScreenText
                 )
             }
 
             is FrameCaptureResult.ProjectionRevoked -> {
+                if (visibleScreenText.isNotBlank()) {
+                    analyzeCapturedScreenForSmartReplies(
+                        bitmap = null,
+                        dialect = targetDialect,
+                        language = settingsSnap.activeLanguage,
+                        openOverlayWhenDone = openOverlayWhenDone,
+                        visibleScreenText = visibleScreenText
+                    )
+                    return
+                }
                 SmartReplyScanFlashOverlay.stopWithFadeOut()
                 aiThinkingState.value = false
                 aiProofreadUiState.value = aiProofreadUiState.value.copy(
@@ -3321,6 +3362,16 @@ class MrKeyboardService :
             }
 
             is FrameCaptureResult.Failed -> {
+                if (visibleScreenText.isNotBlank()) {
+                    analyzeCapturedScreenForSmartReplies(
+                        bitmap = null,
+                        dialect = targetDialect,
+                        language = settingsSnap.activeLanguage,
+                        openOverlayWhenDone = openOverlayWhenDone,
+                        visibleScreenText = visibleScreenText
+                    )
+                    return
+                }
                 SmartReplyScanFlashOverlay.stopWithFadeOut()
                 aiThinkingState.value = false
                 aiProofreadUiState.value = aiProofreadUiState.value.copy(
@@ -3334,10 +3385,11 @@ class MrKeyboardService :
     }
 
     private fun analyzeCapturedScreenForSmartReplies(
-        bitmap: android.graphics.Bitmap,
+        bitmap: android.graphics.Bitmap?,
         dialect: com.example.data.preferences.AiProofreadDialect,
         language: KeyboardLanguage,
-        openOverlayWhenDone: Boolean
+        openOverlayWhenDone: Boolean,
+        visibleScreenText: String = ""
     ) {
         aiSmartReplyJob?.cancel()
         aiThinkingState.value = true
@@ -3356,10 +3408,13 @@ class MrKeyboardService :
                     aiSmartReplyEngine.analyzeScreenAndSuggestReplies(
                         screenBitmap = bitmap,
                         dialect = dialect,
-                        keyboardLanguage = language
+                        keyboardLanguage = language,
+                        visibleScreenText = visibleScreenText
                     )
                 } finally {
-                    runCatching { bitmap.recycle() }
+                    if (bitmap != null) {
+                        runCatching { bitmap.recycle() }
+                    }
                 }
 
                 withContext(Dispatchers.Main.immediate) {

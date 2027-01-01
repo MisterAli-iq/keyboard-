@@ -1104,10 +1104,11 @@ class MrFloatingCaptureService : Service() {
         captureJob?.cancel()
         captureJob = serviceScope.launch {
             val outcome = if (MrScreenCaptureAccessibilityService.isReady()) {
-                delay(180L)
+                delay(40L)
                 MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRectPx)
             } else {
                 promoteToForeground(useMediaProjectionType = true)
+                val hadActiveProjection = MrCapturedTextBridge.getActiveMediaProjection() != null
                 val projection = obtainMediaProjection()
                 if (projection == null) {
                     MrCapturedTextBridge.emitSmartReplyCapturedFrame(FrameCaptureResult.ProjectionRevoked)
@@ -1115,7 +1116,7 @@ class MrFloatingCaptureService : Service() {
                     return@launch
                 }
                 captureEngine.discardStaleFrames()
-                delay(180L)
+                delay(if (hadActiveProjection) 80L else 340L)
                 val (realW, realH, realDpi) = realScreenWidthHeightDpi()
                 captureEngine.captureSingleFrameBitmapResult(
                     mediaProjection = projection,

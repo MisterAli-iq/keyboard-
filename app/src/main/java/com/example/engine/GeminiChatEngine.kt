@@ -90,7 +90,7 @@ class GeminiChatEngine internal constructor(
             generationConfig = generationConfig {
                 temperature = 0.72f
                 topP = 0.94f
-                maxOutputTokens = 4096
+                maxOutputTokens = 2048
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = level
                 }
@@ -99,11 +99,11 @@ class GeminiChatEngine internal constructor(
         )
 
     private val primaryChatModel: GenerativeModel by lazy {
-        createChatModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
+        createChatModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.MINIMAL)
     }
 
     private val fallbackChatModel: GenerativeModel by lazy {
-        createChatModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
+        createChatModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.LOW)
     }
 
     private val historyLock = Any()
@@ -263,10 +263,10 @@ class GeminiChatEngine internal constructor(
 
     companion object {
         private const val TAG = "GeminiChatEngine"
-        internal const val PRIMARY_MODEL = "gemini-4-hydrogen"
-        internal const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-        private const val PRIMARY_TIMEOUT_MS = 25_000L
-        private const val FALLBACK_TIMEOUT_MS = 35_000L
+        internal const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
+        private const val PRIMARY_TIMEOUT_MS = 12_000L
+        private const val FALLBACK_TIMEOUT_MS = 22_000L
         private const val MAX_HISTORY_TURNS = 16
 
         internal fun buildTurnPrompt(

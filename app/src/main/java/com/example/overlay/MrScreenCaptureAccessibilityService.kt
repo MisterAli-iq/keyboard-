@@ -12,6 +12,8 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.RequiresApi
 import com.example.engine.FrameCaptureResult
 import kotlinx.coroutines.CancellationException
@@ -128,6 +130,126 @@ class MrScreenCaptureAccessibilityService : AccessibilityService() {
         } ?: ScreenshotAttempt.Failed
     }
 
+    /**
+     * Reads visible non-password text from the active app window strictly ON-DEMAND when the user
+     * long-presses Ai to scan a chat. Excludes the keyboard window, system UI, editable input
+     * boxes, and password fields, and annotates each line with its horizontal screen side
+     * (`[يمين]` / `[وسط]` / `[يسار]`) sorted chronologically from top to bottom.
+     */
+    private fun extractVisibleChatTextOnDemand(maxBottomPx: Int?): String {
+        val ownPkg = packageName
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels.coerceAtLeast(1)
+        val screenH = dm.heightPixels.coerceAtLeast(1)
+        val topCutoff = (screenH * 0.055f).toInt()
+        val bottomCutoff = maxBottomPx?.takeIf { it in (screenH / 4)..screenH } ?: (screenH * 0.94f).toInt()
+
+        val targetRoots = mutableListOf<AccessibilityNodeInfo>()
+        runCatching {
+            val allWindows = windows
+            if (!allWindows.isNullOrEmpty()) {
+                for (win in allWindows) {
+                    if (win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    val root = win.root ?: continue
+                    val pkg = root.packageName?.toString().orEmpty()
+                    if (pkg.isBlank() || pkg == ownPkg || pkg == "com.android.systemui") continue
+                    targetRoots.add(root)
+                }
+            }
+        }
+        if (targetRoots.isEmpty()) {
+            runCatching {
+                val root = rootInActiveWindow
+                val pkg = root?.packageName?.toString().orEmpty()
+                if (root != null && pkg != ownPkg && pkg != "com.android.systemui") {
+                    targetRoots.add(root)
+                }
+            }
+        }
+        if (targetRoots.isEmpty()) return ""
+
+        data class PositionedLine(
+            val top: Int,
+            val left: Int,
+            val centerXRatio: Float,
+            val text: String
+        )
+
+        val collected = ArrayList<PositionedLine>(48)
+        val rect = Rect()
+
+        fun traverse(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 28 || collected.size >= 140) return
+            if (!node.isVisibleToUser || node.isPassword) return
+            val cls = node.className?.toString().orEmpty()
+            // Skip editable compose boxes so user's unsent draft or hint text isn't treated as incoming chat
+            if (node.isEditable || cls.contains("EditText", ignoreCase = true)) return
+
+            val rawText = node.text?.toString()?.trim().orEmpty()
+            val candidate = if (rawText.isNotEmpty()) {
+                rawText
+            } else {
+                // Only use contentDescription for chat text nodes when it looks like a real sentence/message
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                if (desc.length in 3..320 && desc.contains(' ')) desc else ""
+            }
+
+            if (candidate.isNotEmpty() && candidate.length <= 500) {
+                node.getBoundsInScreen(rect)
+                val height = rect.height()
+                val width = rect.width()
+                if (height > 0 && width > 0 && rect.bottom > topCutoff && rect.top < bottomCutoff) {
+                    val clean = candidate.replace(Regex("\\s+"), " ").trim()
+                    if (clean.isNotEmpty() && !isPureNoiseUiLabel(clean)) {
+                        val centerRatio = ((rect.left + rect.right) * 0.5f) / screenW.toFloat()
+                        collected.add(PositionedLine(rect.top, rect.left, centerRatio, clean))
+                    }
+                }
+            }
+
+            val childCount = node.childCount
+            for (i in 0 until childCount) {
+                val child = node.getChild(i) ?: continue
+                traverse(child, depth + 1)
+            }
+        }
+
+        for (root in targetRoots) {
+            runCatching { traverse(root, 0) }
+        }
+
+        if (collected.isEmpty()) return ""
+
+        val ordered = collected
+            .sortedWith(compareBy<PositionedLine> { it.top }.thenBy { it.left })
+
+        val deduped = ArrayList<String>(ordered.size)
+        var lastText = ""
+        for (item in ordered) {
+            if (item.text == lastText) continue
+            lastText = item.text
+            val sideTag = when {
+                item.centerXRatio < 0.42f -> "[يسار]"
+                item.centerXRatio > 0.58f -> "[يمين]"
+                else -> "[وسط]"
+            }
+            deduped.add("$sideTag ${item.text}")
+        }
+        return deduped.takeLast(35).joinToString("\n")
+    }
+
+    private fun isPureNoiseUiLabel(text: String): Boolean {
+        val lower = text.lowercase()
+        if (lower in setOf(
+                "back", "navigate up", "more options", "voice call", "video call",
+                "attach", "camera", "emoji", "send", "search", "menu", "close",
+                "رجوع", "خيارات إضافية", "مكالمة صوتية", "مكالمة فيديو", "إرفاق",
+                "كاميرا", "إرسال", "بحث", "إيموجي", "رموز تعبيرية", "رسالة صوتية"
+            )
+        ) return true
+        return false
+    }
+
     private sealed interface ScreenshotAttempt {
         data class Captured(val bitmap: Bitmap) : ScreenshotAttempt
         data object RateLimited : ScreenshotAttempt
@@ -208,6 +330,18 @@ class MrScreenCaptureAccessibilityService : AccessibilityService() {
                 putExtra(":settings:show_fragment_args", args)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+        }
+
+        /**
+         * Reads the currently visible chat text lines on-demand via Accessibility window nodes
+         * (never monitors background events, skips password fields and edit boxes).
+         * Returns empty string if AccessibilityService is not connected or no text is visible.
+         */
+        fun readVisibleChatTextSnapshot(maxBottomPx: Int? = null): String {
+            val service = activeInstance ?: return ""
+            return runCatching {
+                service.extractVisibleChatTextOnDemand(maxBottomPx)
+            }.getOrDefault("")
         }
 
         /**

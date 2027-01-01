@@ -92,11 +92,11 @@ class AiSmartReplyEngine internal constructor(
                 "true if ANY readable message, chat text, comment, post, caption, DM, or text that can be replied to is visible on screen; false ONLY if the screen is blank or has zero readable text."
             ),
             "focusedScreenTexts" to Schema.array(
-                items = Schema.string("Concise chronological chat turn labeled 'الطرف الآخر: <text>' or 'أنت: <text>' (or raw visible text snippet)."),
-                description = "Up to 8 most recent readable messages from top to bottom (newest last), ignoring keyboard keys, status bar, and UI icons."
+                items = Schema.string("Concise chat turn labeled 'الطرف الآخر: <text>' or 'أنت: <text>'."),
+                description = "Up to 5 most recent readable messages from top to bottom (newest last)."
             ),
             "conversationSummary" to Schema.string(
-                "Concise Arabic summary (1-2 short sentences) explaining what the other person said/asked and the exact tone of the chat."
+                "One short Arabic sentence explaining what the other person said/asked."
             ),
             "lastIncomingMessage" to Schema.string(
                 "The exact latest incoming message(s) or question from the OTHER person that the user should reply to (copied accurately)."
@@ -137,11 +137,11 @@ class AiSmartReplyEngine internal constructor(
             generationConfig = generationConfig {
                 temperature = 0.55f
                 topP = 0.92f
-                maxOutputTokens = 8192
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = screenReplySchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
+                    thinkingLevel = ThinkingLevel.MINIMAL
                 }
             },
             systemInstruction = content { text(systemPromptText) }
@@ -154,11 +154,11 @@ class AiSmartReplyEngine internal constructor(
             generationConfig = generationConfig {
                 temperature = 0.55f
                 topP = 0.92f
-                maxOutputTokens = 8192
+                maxOutputTokens = 4096
                 responseMimeType = "application/json"
                 responseSchema = screenReplySchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = ThinkingLevel.LOW
                 }
             },
             systemInstruction = content { text(systemPromptText) }
@@ -171,11 +171,11 @@ class AiSmartReplyEngine internal constructor(
             generationConfig = generationConfig {
                 temperature = 0.72f
                 topP = 0.92f
-                maxOutputTokens = 4096
+                maxOutputTokens = 2048
                 responseMimeType = "application/json"
                 responseSchema = dialectRepliesSchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
+                    thinkingLevel = ThinkingLevel.MINIMAL
                 }
             },
             systemInstruction = content { text(systemPromptText) }
@@ -192,10 +192,31 @@ class AiSmartReplyEngine internal constructor(
                 responseMimeType = "application/json"
                 responseSchema = dialectRepliesSchema
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = ThinkingLevel.LOW
                 }
             },
             systemInstruction = content { text(systemPromptText) }
+        )
+    }
+
+    private val plainReplyModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = PRIMARY_MODEL,
+            generationConfig = generationConfig {
+                temperature = 0.55f
+                topP = 0.92f
+                maxOutputTokens = 1536
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            },
+            systemInstruction = content {
+                text(
+                    "You are Google Gemini inside an Arabic/English Android keyboard (Mr. Keyboard). " +
+                        "Read mobile chats accurately (both Arabic RTL and English LTR) and write natural, native-sounding replies. " +
+                        "Always follow the exact simple line format requested (SUMMARY / LAST / REPLY)."
+                )
+            }
         )
     }
 
@@ -207,39 +228,107 @@ class AiSmartReplyEngine internal constructor(
     }
 
     /**
-     * Captures full conversational context from a screen screenshot and returns 5 natural,
-     * ready-to-send replies in the requested [dialect] (defaulting to authentic Iraqi Arabic when preferred).
+     * Captures full conversational context from a screen screenshot and/or on-demand extracted
+     * visible screen text, returning 5 natural, ready-to-send replies in the requested [dialect].
+     *
+     * Hybrid reliability:
+     * - When both screenshot and [visibleScreenText] are available, sends both so Gemini has exact
+     *   UTF-8 wording PLUS visual bubble color/checkmarks.
+     * - When the screenshot is null or solid-black (`FLAG_SECURE` protected chat), automatically
+     *   falls back to analyzing [visibleScreenText] directly.
+     * - If structured JSON output fails to parse or stops early, falls back to a schema-free
+     *   plain-text Gemini call (`plainReplyModel`) so Arabic quotes/emojis never break smart replies.
      */
     suspend fun analyzeScreenAndSuggestReplies(
-        screenBitmap: Bitmap,
+        screenBitmap: Bitmap?,
         dialect: AiProofreadDialect,
-        keyboardLanguage: KeyboardLanguage
+        keyboardLanguage: KeyboardLanguage,
+        visibleScreenText: String = ""
     ): AiSmartReplyResult {
-        val scaledBitmap = scaleBitmapForVision(screenBitmap, MAX_VISION_SIDE_PX)
-        val shouldRecycleScaled = scaledBitmap !== screenBitmap
-        val prompt = buildScreenAnalysisPrompt(dialect, keyboardLanguage)
+        val cleanVisibleText = visibleScreenText.trim()
+        val usableBitmap = when {
+            screenBitmap == null -> null
+            visionRunner != null -> screenBitmap
+            isBitmapBlankOrBlack(screenBitmap) -> {
+                Log.w(TAG, "Captured screenshot is blank/black (likely FLAG_SECURE); using visible text fallback if present.")
+                null
+            }
+            else -> screenBitmap
+        }
+
+        if (usableBitmap == null && cleanVisibleText.isBlank()) {
+            return AiSmartReplyResult.Error(
+                "تعذّر قراءة المحادثة لأن التطبيق الحالي محمي ضد التصوير (شاشة محمية)، فعّل خدمة مساعدة الشاشة من الإعدادات أو جرّب محادثة أخرى."
+            )
+        }
+
+        val targetMaxSidePx = resolveVisionMaxSidePx(hasVisibleText = cleanVisibleText.isNotBlank())
+        val scaledBitmap = usableBitmap?.let { scaleBitmapForVision(it, targetMaxSidePx) }
+        val shouldRecycleScaled = scaledBitmap != null && scaledBitmap !== usableBitmap
+        val prompt = buildScreenAnalysisPrompt(
+            dialect = dialect,
+            keyboardLanguage = keyboardLanguage,
+            visibleScreenText = cleanVisibleText,
+            hasScreenshotImage = scaledBitmap != null
+        )
 
         return try {
-            val rawJson = if (visionRunner != null) {
-                visionRunner.invoke(scaledBitmap, prompt)
-            } else {
-                val input = content {
-                    image(scaledBitmap)
-                    text(prompt)
+            val rawJson = try {
+                when {
+                    scaledBitmap != null && visionRunner != null ->
+                        visionRunner.invoke(scaledBitmap, prompt)
+                    scaledBitmap == null && textRunner != null ->
+                        textRunner.invoke(prompt)
+                    else -> {
+                        val input = content {
+                            if (scaledBitmap != null) {
+                                image(scaledBitmap)
+                            }
+                            text(prompt)
+                        }
+                        runWithSplitTimeoutFailover(
+                            primary = primaryVisionModel,
+                            fallback = fallbackVisionModel
+                        ) { model ->
+                            streamModelText(model, input)
+                        }
+                    }
                 }
-                runWithSplitTimeoutFailover(
-                    primary = primaryVisionModel,
-                    fallback = fallbackVisionModel
-                ) { model ->
-                    streamModelText(model, input)
-                }
+            } catch (stopped: ResponseStoppedException) {
+                if (visionRunner != null || textRunner != null) throw stopped
+                Log.w(TAG, "Structured vision JSON stopped early; trying schema-free plain-text Gemini fallback.", stopped)
+                return runPlainTextScreenFallback(
+                    scaledBitmap = scaledBitmap,
+                    dialect = dialect,
+                    keyboardLanguage = keyboardLanguage,
+                    visibleScreenText = cleanVisibleText
+                )
             }
 
             if (rawJson.isBlank()) {
+                if (visionRunner == null && textRunner == null) {
+                    return runPlainTextScreenFallback(
+                        scaledBitmap = scaledBitmap,
+                        dialect = dialect,
+                        keyboardLanguage = keyboardLanguage,
+                        visibleScreenText = cleanVisibleText
+                    )
+                }
                 return AiSmartReplyResult.Error("لم يُرجع جيمناي ردوداً مقترحة.")
             }
 
-            parseScreenReplyJson(rawJson)
+            val parsed = parseScreenReplyJson(rawJson)
+            if (parsed is AiSmartReplyResult.Error && visionRunner == null && textRunner == null) {
+                Log.w(TAG, "Structured JSON parsing failed; retrying with schema-free plain-text Gemini fallback.")
+                runPlainTextScreenFallback(
+                    scaledBitmap = scaledBitmap,
+                    dialect = dialect,
+                    keyboardLanguage = keyboardLanguage,
+                    visibleScreenText = cleanVisibleText
+                )
+            } else {
+                parsed
+            }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "Smart reply vision request timed out", e)
@@ -253,10 +342,34 @@ class AiSmartReplyEngine internal constructor(
             Log.e(TAG, "Smart reply vision analysis failed", t)
             AiSmartReplyResult.Error(friendlyErrorMessage(t, "تعذّر فهم المحادثة واقتراح الردود."))
         } finally {
-            if (shouldRecycleScaled) {
+            if (shouldRecycleScaled && scaledBitmap != null) {
                 runCatching { scaledBitmap.recycle() }
             }
         }
+    }
+
+    private suspend fun runPlainTextScreenFallback(
+        scaledBitmap: Bitmap?,
+        dialect: AiProofreadDialect,
+        keyboardLanguage: KeyboardLanguage,
+        visibleScreenText: String
+    ): AiSmartReplyResult {
+        val plainPrompt = buildPlainTextScreenFallbackPrompt(
+            dialect = dialect,
+            keyboardLanguage = keyboardLanguage,
+            visibleScreenText = visibleScreenText,
+            hasScreenshotImage = scaledBitmap != null
+        )
+        val input = content {
+            if (scaledBitmap != null) {
+                image(scaledBitmap)
+            }
+            text(plainPrompt)
+        }
+        val rawPlain = withTimeout(FALLBACK_TIMEOUT_MS) {
+            streamModelText(plainReplyModel, input)
+        }
+        return parsePlainTextRepliesFallback(rawPlain, visibleScreenText)
     }
 
     /**
@@ -421,14 +534,18 @@ class AiSmartReplyEngine internal constructor(
                 is UnknownHostException -> return "لا يوجد اتصال بالإنترنت حالياً."
                 is SocketTimeoutException, is RequestTimeoutException -> return "الإنترنت بطيء جداً، حاول مجدداً."
                 is QuotaExceededException -> return "الخدمة مشغولة مؤقتاً، جرّب بعد قليل."
+                is ResponseStoppedException -> return "توقّف تحليل المحادثة مؤقتاً، حاول مسح الشاشة مجدداً."
                 is IOException -> return "تعذّر الاتصال بالإنترنت، تحقق من الشبكة."
                 is UnknownException, is ServerException -> {
                     val m = cur.message.orEmpty()
                     if (m.contains("AppCheck", ignoreCase = true) || m.contains("403") || m.contains("PERMISSION_DENIED")) {
-                        return "يلزم تفعيل اتصال تطبيق Firebase App Check على هذا الجهاز."
+                        return "تعذّر التحقق من أمان الجهاز (App Check)، تأكد من الإنترنت وتحديث التطبيق."
                     }
                     if (m.contains("429") || m.contains("RESOURCE_EXHAUSTED")) {
                         return "تم الوصول للحد المؤقت، حاول بعد لحظات."
+                    }
+                    if (m.contains("400") || m.contains("INVALID_ARGUMENT")) {
+                        return "تعذّر إرسال لقطة الشاشة للتحليل، حاول مجدداً."
                     }
                 }
             }
@@ -439,17 +556,75 @@ class AiSmartReplyEngine internal constructor(
 
     companion object {
         private const val TAG = "AiSmartReplyEngine"
-        internal const val PRIMARY_MODEL = "gemini-4-hydrogen"
-        internal const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-        private const val PRIMARY_TIMEOUT_MS = 25_000L
-        private const val FALLBACK_TIMEOUT_MS = 35_000L
-        private const val MAX_VISION_SIDE_PX = 1600
+        internal const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+        internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
+        private const val PRIMARY_TIMEOUT_MS = 12_000L
+        private const val FALLBACK_TIMEOUT_MS = 22_000L
+        internal const val MAX_VISION_SIDE_PX = 960
+        internal const val MAX_HYBRID_VISION_SIDE_PX = 768
+
+        internal fun resolveVisionMaxSidePx(hasVisibleText: Boolean): Int =
+            if (hasVisibleText) MAX_HYBRID_VISION_SIDE_PX else MAX_VISION_SIDE_PX
+
+        /**
+         * Detects solid-black / completely empty frames (commonly produced by `FLAG_SECURE`
+         * protected chats like Telegram Secret Chats or DRM screens) using a fast grid sample.
+         */
+        internal fun isBitmapBlankOrBlack(bitmap: Bitmap): Boolean {
+            val w = bitmap.width
+            val h = bitmap.height
+            if (w <= 0 || h <= 0 || bitmap.isRecycled) return true
+
+            val startX = (w * 0.08f).roundToInt().coerceIn(0, w - 1)
+            val endX = (w * 0.92f).roundToInt().coerceIn(startX, w - 1)
+            val startY = (h * 0.08f).roundToInt().coerceIn(0, h - 1)
+            val endY = (h * 0.92f).roundToInt().coerceIn(startY, h - 1)
+
+            val cols = 8
+            val rows = 12
+            val stepX = ((endX - startX).coerceAtLeast(1) / cols).coerceAtLeast(1)
+            val stepY = ((endY - startY).coerceAtLeast(1) / rows).coerceAtLeast(1)
+
+            var nonTransparent = 0
+            var minLuma = 255
+            var maxLuma = 0
+            val colorBuckets = HashSet<Int>(16)
+
+            var y = startY
+            while (y <= endY) {
+                var x = startX
+                while (x <= endX) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val a = (pixel ushr 24) and 0xFF
+                    if (a > 12) {
+                        nonTransparent += 1
+                        val r = (pixel ushr 16) and 0xFF
+                        val g = (pixel ushr 8) and 0xFF
+                        val b = pixel and 0xFF
+                        val luma = (299 * r + 587 * g + 114 * b) / 1000
+                        if (luma < minLuma) minLuma = luma
+                        if (luma > maxLuma) maxLuma = luma
+                        val bucket = ((r shr 5) shl 6) or ((g shr 5) shl 3) or (b shr 5)
+                        colorBuckets.add(bucket)
+                        if (colorBuckets.size > 2 && maxLuma > 20 && (maxLuma - minLuma) > 12) {
+                            return false
+                        }
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+
+            if (nonTransparent == 0) return true
+            if (maxLuma <= 14) return true
+            return (maxLuma - minLuma) <= 4 && colorBuckets.size <= 1
+        }
 
         /**
          * Computes a crop rectangle covering ONLY the visible app viewport ABOVE the on-screen keyboard.
-         * Excluding the bottom keyboard prevents Gemini from wasting visual resolution on keyboard keys
-         * or accidentally reading key labels/suggestions instead of the actual conversation.
-         * Returns `null` (full screen) if the keyboard bounds are unavailable or invalid.
+         * Uses a conservative minimum top threshold (42% of screen height) so floating keyboards or
+         * OEM window-coordinate quirks never accidentally crop away the conversation bubbles.
+         * Returns `null` (full screen) if the keyboard bounds are unavailable or suspect.
          */
         fun computeChatViewportCropRect(
             screenWidthPx: Int,
@@ -457,8 +632,8 @@ class AiSmartReplyEngine internal constructor(
             keyboardTopYOnScreenPx: Int
         ): Rect? {
             if (screenWidthPx <= 0 || screenHeightPx <= 0) return null
-            val minReasonableTop = (screenHeightPx * 0.25f).roundToInt()
-            val maxReasonableTop = screenHeightPx - 80
+            val minReasonableTop = (screenHeightPx * 0.42f).roundToInt()
+            val maxReasonableTop = screenHeightPx - 120
             if (keyboardTopYOnScreenPx !in minReasonableTop..maxReasonableTop) {
                 return null
             }
@@ -521,7 +696,9 @@ class AiSmartReplyEngine internal constructor(
 
         internal fun buildScreenAnalysisPrompt(
             dialect: AiProofreadDialect,
-            keyboardLanguage: KeyboardLanguage
+            keyboardLanguage: KeyboardLanguage,
+            visibleScreenText: String = "",
+            hasScreenshotImage: Boolean = true
         ): String {
             val dialectRules = dialectStyleInstructions(dialect)
             val langHint = if (keyboardLanguage == KeyboardLanguage.ENGLISH) {
@@ -529,9 +706,26 @@ class AiSmartReplyEngine internal constructor(
             } else {
                 "Write all replies in Arabic strictly following the target dialect below (unless the entire chat on screen is exclusively in another language like English, in which case reply naturally in that language or Arabic if appropriate)."
             }
+            val cleanText = visibleScreenText.trim()
+            val accessibilityBlock = if (cleanText.isNotBlank()) {
+                val intro = if (hasScreenshotImage) {
+                    """
+                    EXACT VISIBLE SCREEN TEXT EXTRACTED DIRECTLY FROM THE ACTIVE APP WINDOW (top = oldest, bottom = newest; [يمين]/[وسط]/[يسار] indicates horizontal position on screen):
+                    Use this exact text together with the screenshot so you NEVER misread any Arabic/English word, name, number, or small font! Use the screenshot's bubble colors and checkmarks (`✓`/`✓✓`) to confirm who is "أنت" vs "الطرف الآخر".
+                    """.trimIndent()
+                } else {
+                    """
+                    EXACT VISIBLE SCREEN TEXT EXTRACTED DIRECTLY FROM THE ACTIVE APP WINDOW (top = oldest, bottom = newest; [يمين]/[وسط]/[يسار] indicates horizontal position on screen):
+                    Note: No screenshot image was available (protected screen), so rely carefully on this exact chronological text and alignment tags to understand the conversation and reply to the other person's newest message(s) at the bottom!
+                    """.trimIndent()
+                }
+                "\n$intro\n---\n$cleanText\n---\n"
+            } else {
+                ""
+            }
             return """
                 Carefully examine the visible app screen and deeply understand the conversation so you can write smart replies on behalf of the phone's owner (المستخدم / "أنت").
-
+                $accessibilityBlock
                 STRICT TEXT FOCUS RULES:
                 - FOCUS EXCLUSIVELY on readable conversation content: chat bubbles, quoted/replied-to messages, voice-note labels, comments, captions, posts, DMs, or emails.
                 - COMPLETELY IGNORE any on-screen keyboard if visible, phone status bar (clock/battery/signal), app top/bottom chrome, timestamps alone, and decorative buttons.
@@ -563,6 +757,115 @@ class AiSmartReplyEngine internal constructor(
 
                 $dialectRules
             """.trimIndent()
+        }
+
+        internal fun buildPlainTextScreenFallbackPrompt(
+            dialect: AiProofreadDialect,
+            keyboardLanguage: KeyboardLanguage,
+            visibleScreenText: String,
+            hasScreenshotImage: Boolean
+        ): String {
+            val dialectRules = dialectStyleInstructions(dialect)
+            val textBlock = if (visibleScreenText.isNotBlank()) {
+                "\nExtracted visible chat text (oldest top, newest bottom):\n$visibleScreenText\n"
+            } else {
+                ""
+            }
+            val sourceNote = if (hasScreenshotImage) {
+                "Read the chat screenshot (ignoring keyboard/status bar; newest messages are at the bottom; bubbles with ✓✓ or colored fill are the user's own sent messages)."
+            } else {
+                "Read the extracted chat text below (newest messages are at the bottom)."
+            }
+            return """
+                $sourceNote$textBlock
+                User keyboard language: ${keyboardLanguage.name}
+                Respond ONLY with these exact lines (no JSON, no markdown, no extra commentary):
+                SUMMARY: <short 1-sentence Arabic summary of the conversation>
+                LAST: <latest message from the other person>
+                REPLY: <natural direct reply>
+                REPLY: <warm friendly reply>
+                REPLY: <short 2-6 word quick reply>
+                REPLY: <polite respectful reply>
+                REPLY: <engaging follow-up reply>
+
+                $dialectRules
+            """.trimIndent()
+        }
+
+        internal fun parsePlainTextRepliesFallback(
+            raw: String,
+            fallbackTranscript: String = ""
+        ): AiSmartReplyResult {
+            val cleaned = stripCodeFences(raw).trim()
+            if (cleaned.isBlank()) {
+                return AiSmartReplyResult.Error("لم يُرجع جيمناي ردوداً مقترحة.")
+            }
+            // In case the model still returned JSON, handle it directly
+            if (cleaned.startsWith("{")) {
+                val asJson = parseScreenReplyJson(cleaned)
+                if (asJson is AiSmartReplyResult.Success) return asJson
+            }
+
+            var summary = ""
+            var lastIncoming = ""
+            val defaultTitles = listOf("طبيعي", "ودود", "مختصر", "مؤدب", "متفاعل", "بديل")
+            val seen = HashSet<String>()
+            val replies = ArrayList<AiProofreadAlternative>(5)
+            val fallbackLines = ArrayList<String>()
+
+            cleaned.lineSequence().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (line.isBlank()) return@forEach
+                val upper = line.uppercase()
+                when {
+                    upper.startsWith("SUMMARY:") || line.startsWith("الملخص:") -> {
+                        summary = sanitizeReplyText(line.substringAfter(':'))
+                    }
+                    upper.startsWith("LAST:") || line.startsWith("آخر رسالة:") -> {
+                        lastIncoming = sanitizeReplyText(line.substringAfter(':'))
+                    }
+                    upper.startsWith("REPLY:") || line.startsWith("رد:") -> {
+                        val candidate = sanitizeReplyText(line.substringAfter(':'))
+                        if (candidate.isNotBlank() && seen.add(candidate.lowercase())) {
+                            val title = defaultTitles.getOrElse(replies.size) { "رد ${replies.size + 1}" }
+                            replies.add(AiProofreadAlternative(title = title, text = candidate))
+                        }
+                    }
+                    else -> {
+                        val stripped = sanitizeReplyText(
+                            line.replace(Regex("^([\\-•*]|\\d+[.)\\-])\\s*"), "")
+                        )
+                        if (stripped.length >= 2) {
+                            fallbackLines.add(stripped)
+                        }
+                    }
+                }
+            }
+
+            if (replies.isEmpty() && fallbackLines.isNotEmpty()) {
+                for (line in fallbackLines) {
+                    if (seen.add(line.lowercase())) {
+                        val title = defaultTitles.getOrElse(replies.size) { "رد ${replies.size + 1}" }
+                        replies.add(AiProofreadAlternative(title = title, text = line))
+                        if (replies.size >= 5) break
+                    }
+                }
+            }
+
+            if (replies.isEmpty()) {
+                return AiSmartReplyResult.NoConversationFound
+            }
+
+            val resolvedLast = lastIncoming.ifBlank {
+                fallbackTranscript.lineSequence().lastOrNull { it.isNotBlank() }?.take(120) ?: summary
+            }
+            return AiSmartReplyResult.Success(
+                conversationSummary = summary.ifBlank { resolvedLast.ifBlank { "تم فهم المحادثة" } },
+                lastIncomingMessage = resolvedLast,
+                detectedLanguage = "ar",
+                replies = replies.take(5),
+                conversationTranscript = fallbackTranscript.trim()
+            )
         }
 
         internal fun buildDialectRegenerationPrompt(

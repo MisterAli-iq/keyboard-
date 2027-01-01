@@ -563,4 +563,106 @@ class AiSmartReplyFeatureTest {
         assertEquals(1, sentPrompts.size)
         assertTrue(sentPrompts.first().contains("رد ذكي"))
     }
+
+    @Test
+    fun `hybrid screen text fallback, black-frame guard, plain-text parser, and safe crop work reliably`() = runBlocking {
+        // 1. Solid black FLAG_SECURE bitmap is detected as blank/black
+        val blackBmp = Bitmap.createBitmap(200, 400, Bitmap.Config.ARGB_8888)
+        blackBmp.eraseColor(android.graphics.Color.BLACK)
+        assertTrue(AiSmartReplyEngine.isBitmapBlankOrBlack(blackBmp))
+        blackBmp.recycle()
+
+        // 2. Real chat-like bitmap with light background and colored bubbles is NOT blank
+        val chatBmp = Bitmap.createBitmap(200, 400, Bitmap.Config.ARGB_8888)
+        chatBmp.eraseColor(android.graphics.Color.WHITE)
+        val greenBubble = android.graphics.Color.rgb(37, 211, 102)
+        val greyBubble = android.graphics.Color.rgb(220, 225, 232)
+        for (y in 80..160) {
+            for (x in 20..180) {
+                chatBmp.setPixel(x, y, greenBubble)
+            }
+        }
+        for (y in 200..290) {
+            for (x in 20..170) {
+                chatBmp.setPixel(x, y, greyBubble)
+            }
+        }
+        assertEquals(false, AiSmartReplyEngine.isBitmapBlankOrBlack(chatBmp))
+        chatBmp.recycle()
+
+        // 3. Conservative crop rejects suspect small keyboardTopY (< 42% screen height)
+        assertEquals(
+            null,
+            AiSmartReplyEngine.computeChatViewportCropRect(
+                screenWidthPx = 1080,
+                screenHeightPx = 2400,
+                keyboardTopYOnScreenPx = 700
+            )
+        )
+
+        // 4. Hybrid text-only fallback succeeds when screenshot is null/blocked but Accessibility text exists
+        var capturedPrompt = ""
+        val engine = AiSmartReplyEngine(
+            visionRunner = null,
+            textRunner = { prompt ->
+                capturedPrompt = prompt
+                """
+                {
+                  "hasConversation": true,
+                  "focusedScreenTexts": ["الطرف الآخر: شلونك اليوم وين واصل؟"],
+                  "conversationSummary": "يسألك عن حالك ومكانك حالياً",
+                  "lastIncomingMessage": "شلونك اليوم وين واصل؟",
+                  "detectedLanguage": "ar",
+                  "replies": [
+                    {"title": "طبيعي", "text": "الحمد لله تمام، هسه بالطريق جاي"},
+                    {"title": "مختصر", "text": "تمام، شوية وأوصل"}
+                  ]
+                }
+                """.trimIndent()
+            }
+        )
+        val hybridResult = engine.analyzeScreenAndSuggestReplies(
+            screenBitmap = null,
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC,
+            visibleScreenText = "[يمين] شلونك اليوم وين واصل؟"
+        )
+        assertTrue(hybridResult is AiSmartReplyResult.Success)
+        assertTrue(capturedPrompt.contains("[يمين] شلونك اليوم وين واصل؟"))
+        assertEquals("الحمد لله تمام، هسه بالطريق جاي", (hybridResult as AiSmartReplyResult.Success).replies.first().text)
+
+        // 5. Missing both screenshot and text returns clear protected-screen Arabic error
+        val protectedErr = engine.analyzeScreenAndSuggestReplies(
+            screenBitmap = null,
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC,
+            visibleScreenText = ""
+        )
+        assertTrue(protectedErr is AiSmartReplyResult.Error)
+        assertTrue((protectedErr as AiSmartReplyResult.Error).message.contains("محمي"))
+
+        // 6. Schema-free plain-text fallback parser handles SUMMARY / LAST / REPLY lines cleanly
+        val plainParsed = AiSmartReplyEngine.parsePlainTextRepliesFallback(
+            raw = """
+                SUMMARY: صديقك يسأل إذا خلصت الشغل
+                LAST: خلصت الشغل لو بعدك؟
+                REPLY: إي والله هسه خلصت الحمد لله
+                REPLY: باقيلي شوية وأكمل، عاشت إيدك على السؤال
+                REPLY: هسه خلصت
+            """.trimIndent()
+        )
+        assertTrue(plainParsed is AiSmartReplyResult.Success)
+        val plainOk = plainParsed as AiSmartReplyResult.Success
+        assertEquals(3, plainOk.replies.size)
+        assertEquals("إي والله هسه خلصت الحمد لله", plainOk.replies.first().text)
+        assertEquals("خلصت الشغل لو بعدك؟", plainOk.lastIncomingMessage)
+
+        // 7. Fast-latency model routing & adaptive vision sizing
+        assertEquals("gemini-3.5-flash-lite", AiSmartReplyEngine.PRIMARY_MODEL)
+        assertEquals("gemini-4-hydrogen", AiSmartReplyEngine.FALLBACK_MODEL)
+        assertEquals("gemini-3.5-flash-lite", com.example.engine.GeminiChatEngine.PRIMARY_MODEL)
+        assertEquals("gemini-4-hydrogen", com.example.engine.GeminiChatEngine.FALLBACK_MODEL)
+        assertEquals(768, AiSmartReplyEngine.resolveVisionMaxSidePx(hasVisibleText = true))
+        assertEquals(960, AiSmartReplyEngine.resolveVisionMaxSidePx(hasVisibleText = false))
+    }
 }
