@@ -190,6 +190,22 @@ fun SettingsAndAboutScreen(
     onDeleteAiProofreadPack: () -> Unit = {},
     onDownloadFullExtraPack: () -> Unit = {},
     onDeleteFullExtraPack: () -> Unit = {},
+    localLlmStatus: com.example.engine.LocalLlmStatus = com.example.engine.LocalLlmStatus(),
+    onSelectLocalLlmVariant: (com.example.engine.LocalLlmModelVariant) -> Unit = {},
+    onStartLocalLlmDownload: () -> Unit = {},
+    onPauseLocalLlmDownload: () -> Unit = {},
+    onToggleLocalLlmEnabled: (Boolean) -> Unit = {},
+    onToggleLocalLlmAutoUnloadIdle: (Boolean) -> Unit = {},
+    onDeleteLocalLlm: () -> Unit = {},
+    onRunLocalRewrite: suspend (String, com.example.engine.LocalRewriteStyle) -> com.example.engine.LocalAiToolResult = { t, s ->
+        com.example.engine.LocalAiToolResult(t, false, s.labelAr)
+    },
+    onRunLocalSummarize: suspend (String) -> com.example.engine.LocalAiToolResult = { t ->
+        com.example.engine.LocalAiToolResult(t, false, "تلخيص")
+    },
+    onRunLocalContextualTranslate: suspend (String, com.example.engine.LocalTranslateTarget) -> com.example.engine.LocalAiToolResult = { t, tg ->
+        com.example.engine.LocalAiToolResult(t, false, tg.labelAr)
+    },
     onClearLearnedWords: () -> Unit,
     clipboardCount: Int = 0,
     onNavigateToThemeStore: () -> Unit,
@@ -285,6 +301,26 @@ fun SettingsAndAboutScreen(
                         onDeleteFullExtraPack()
                         onShowMessage("تم حذف جميع الملفات الإضافية وتوفير مساحة التخزين")
                     }
+                )
+            }
+
+            // Independent full offline local LLM pack (completely separate from ExtraDownloadsCenterCard)
+            item {
+                LocalLlmDownloadCard(
+                    status = localLlmStatus,
+                    onSelectVariant = onSelectLocalLlmVariant,
+                    onStartDownload = onStartLocalLlmDownload,
+                    onPauseDownload = onPauseLocalLlmDownload,
+                    onToggleEnabled = onToggleLocalLlmEnabled,
+                    onToggleAutoUnloadIdle = onToggleLocalLlmAutoUnloadIdle,
+                    onDelete = {
+                        onDeleteLocalLlm()
+                        onShowMessage("تم حذف نموذج الذكاء المحلي وتوفير المساحة")
+                    },
+                    onRunRewrite = onRunLocalRewrite,
+                    onRunSummarize = onRunLocalSummarize,
+                    onRunContextualTranslate = onRunLocalContextualTranslate,
+                    onShowMessage = onShowMessage
                 )
             }
 

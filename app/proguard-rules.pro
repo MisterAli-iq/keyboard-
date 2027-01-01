@@ -40,3 +40,11 @@
 -dontwarn kotlinx.serialization.**
 -dontwarn com.google.firebase.ai.**
 -dontwarn com.google.android.recaptcha.**
+
+# Keep Google AI Edge LiteRT-LM, LiteRT, and Gson (used for optional offline local LLM)
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-keep class com.google.gson.** { *; }
+-dontwarn com.google.ai.edge.litertlm.**
+-dontwarn com.google.ai.edge.litert.**
+

@@ -23,8 +23,18 @@ import kotlinx.coroutines.launch
 class MrKeyboardApp : Application() {
     private val appScope = CoroutineScope(SupervisorJob())
 
-    lateinit var repository: KeyboardRepository
-        private set
+    @Volatile
+    private var imeWarmUpStarted = false
+
+    val repository: KeyboardRepository by lazy {
+        val database = MrKeyboardDatabase.getInstance(this)
+        val preferences = KeyboardPreferences(this)
+        KeyboardRepository(
+            context = this,
+            database = database,
+            preferences = preferences
+        )
+    }
 
     val translatorEngine: com.example.engine.TranslatorEngine by lazy {
         com.example.engine.TranslatorEngine(this)
@@ -34,22 +44,31 @@ class MrKeyboardApp : Application() {
         com.example.engine.ExtraPackManager.getInstance(this)
     }
 
+    val localLlmModelManager: com.example.engine.LocalLlmModelManager by lazy {
+        com.example.engine.LocalLlmModelManager.getInstance(this)
+    }
+
     @Volatile
     var cachedInitialSettings: KeyboardSettings = KeyboardSettings()
         private set
 
     override fun onCreate() {
         super.onCreate()
+        // Ultra-fast startup: only lightweight in-memory flags run here.
+        // No Room DB, no DataStore reads, no fonts, no LLM, no packs, no Settings are loaded until visibly needed.
         com.example.data.ai.PersonalGeminiConfig.init(this)
         DevicePerformanceProfile.init(this)
+    }
 
-        val database = MrKeyboardDatabase.getInstance(this)
-        val preferences = KeyboardPreferences(this)
-        repository = KeyboardRepository(
-            context = this,
-            database = database,
-            preferences = preferences
-        )
+    /**
+     * Triggered strictly when the IME service actually starts — never during cold app UI launch.
+     */
+    fun warmUpForImeIfNeeded() {
+        if (imeWarmUpStarted) return
+        synchronized(this) {
+            if (imeWarmUpStarted) return
+            imeWarmUpStarted = true
+        }
         appScope.launch(Dispatchers.IO) {
             val settings = runCatching { repository.settingsFlow.first() }.getOrElse { KeyboardSettings() }
             cachedInitialSettings = settings
@@ -67,13 +86,11 @@ class MrKeyboardApp : Application() {
                 }
             }
 
-            // Always preload the 2 primary Arabic/UI fonts quickly so the first keyboard frame has zero font pop-in
+            // Preload the 2 primary Arabic/UI fonts so the first keyboard frame has zero font pop-in
             PRIMARY_FONT_RES_IDS.forEach { fontRes ->
                 runCatching { ResourcesCompat.getFont(this@MrKeyboardApp, fontRes) }
             }
 
-            // On low-end / Ultra-Fast devices, avoid competing with initial IME rendering by deferring heavy seeding
-            // and skipping speculative warm-ups (secondary fonts, offline translation, extra packs load on demand).
             val isUltraFast = DevicePerformanceProfile.isUltraFastActive(settings.performanceMode)
             delay(if (isUltraFast) 1800L else 600L)
             runCatching { repository.ensureIraqiDictionarySeeded() }
@@ -82,10 +99,6 @@ class MrKeyboardApp : Application() {
                 SECONDARY_FONT_RES_IDS.forEach { fontRes ->
                     runCatching { ResourcesCompat.getFont(this@MrKeyboardApp, fontRes) }
                 }
-                delay(1600L)
-                runCatching { translatorEngine.checkModelAvailability() }
-                delay(800L)
-                runCatching { extraPackManager.autoStartAfterInstallIfNeeded() }
             }
         }
         appScope.launch(Dispatchers.Default) {
@@ -107,6 +120,9 @@ class MrKeyboardApp : Application() {
                 level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> {
                 BackgroundRenderHelper.trimMemory(aggressive = true)
                 IosEmojiAtlas.trimSheetBitmaps()
+                appScope.launch(Dispatchers.Default) {
+                    runCatching { com.example.engine.LocalLlmModelManager.loadedOrNull()?.unloadEngine() }
+                }
             }
             level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> {
                 BackgroundRenderHelper.trimMemory(aggressive = false)
@@ -121,6 +137,9 @@ class MrKeyboardApp : Application() {
         super.onLowMemory()
         BackgroundRenderHelper.trimMemory(aggressive = true)
         IosEmojiAtlas.trimSheetBitmaps()
+        appScope.launch(Dispatchers.Default) {
+            runCatching { com.example.engine.LocalLlmModelManager.loadedOrNull()?.unloadEngine() }
+        }
     }
 
     private companion object {

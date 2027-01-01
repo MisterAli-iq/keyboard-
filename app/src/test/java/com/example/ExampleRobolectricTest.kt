@@ -650,6 +650,8 @@ class ExampleRobolectricTest {
         }
 
         // Categories start collapsed so inner controls are not cluttered on screen
+        composeTestRule.onNodeWithTag("settings_lazy_column")
+            .performScrollToNode(androidx.compose.ui.test.hasTestTag("settings_cat_cloud"))
         composeTestRule.onNodeWithTag("settings_cat_cloud").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_lazy_column")
             .performScrollToNode(androidx.compose.ui.test.hasTestTag("settings_cat_language"))
@@ -3373,12 +3375,17 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("key_tools").performTouchInput { click() }
         composeTestRule.waitForIdle()
 
-        // 2. Long-press key_symbols (?123) shows zero popup buttons per user request
+        // 2. Long-press key_symbols (?123) shows the 3-button quick menu (cancel, picker, settings)
         composeTestRule.onNodeWithTag("key_symbols").performTouchInput { down(center) }
         composeTestRule.mainClock.advanceTimeBy(600L)
         composeTestRule.waitForIdle()
-        composeTestRule.onAllNodesWithTag("symbols_quick_actions_popup").assertCountEquals(0)
+        composeTestRule.onNodeWithTag("symbols_quick_actions_popup").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_cancel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_keyboard_picker").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_settings").assertIsDisplayed()
         composeTestRule.onNodeWithTag("key_symbols").performTouchInput { up() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("symbols_quick_cancel").performClick()
         composeTestRule.waitForIdle()
         assertEquals(0, pickerOpened)
         assertEquals(0, settingsOpened)

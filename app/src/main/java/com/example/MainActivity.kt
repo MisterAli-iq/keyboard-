@@ -216,7 +216,6 @@ private fun MrKeyboardRoot(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -224,6 +223,7 @@ private fun MrKeyboardRoot(
     }
 
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(2500L)
         com.example.update.AppUpdateManager.checkForUpdatesIfDue(context)
     }
 
@@ -258,8 +258,9 @@ private fun MrKeyboardRoot(
     val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialFirebaseUser)
     var authFeedbackMessage by remember { mutableStateOf<String?>(null) }
 
-    val triggerOptionalGoogleSignIn: () -> Unit = remember(context, credentialManager, scope) {
+    val triggerOptionalGoogleSignIn: () -> Unit = remember(context, scope) {
         {
+            val credentialManager = CredentialManager.create(context)
             onGoogleSignInClicked(
                 context = context,
                 credentialManager = credentialManager,
@@ -313,6 +314,7 @@ private fun MrKeyboardRoot(
                 userEmail = user.email.orEmpty(),
                 userDisplayName = user.displayName.orEmpty(),
                 onSignOut = {
+                    val credentialManager = CredentialManager.create(context)
                     signOutGoogleAccount(credentialManager, scope) {
                         authFeedbackMessage = "تم تسجيل الخروج • يعمل التطبيق الآن بالوضع المحلي"
                     }
@@ -348,7 +350,6 @@ fun MrKeyboardAppShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.Home.route
 
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val emptySyncFlow = remember { kotlinx.coroutines.flow.MutableStateFlow(com.example.ui.CloudSyncStatus()) }
     val syncStatus by (cloudSyncViewModel?.syncStatus ?: emptySyncFlow).collectAsStateWithLifecycle()
 
@@ -615,6 +616,7 @@ fun MrKeyboardAppShell(
                 popExitTransition = { fadeOut(animationSpec = tween(110)) }
             ) {
                 composable(AppDestination.Home.route) {
+                    LaunchedEffect(Unit) { viewModel.ensureHomeLoaded() }
                     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
                     val extraPackStatus by viewModel.extraPackStatus.collectAsStateWithLifecycle()
                     HomeScreen(
@@ -624,6 +626,8 @@ fun MrKeyboardAppShell(
                     )
                 }
                 composable(AppDestination.Customize.route) {
+                    LaunchedEffect(Unit) { viewModel.ensureCustomizeLoaded() }
+                    val settings by viewModel.settings.collectAsStateWithLifecycle()
                     val bgDraft by viewModel.bgDraft.collectAsStateWithLifecycle()
                     val sizeDraft by viewModel.sizeDraft.collectAsStateWithLifecycle()
                     val previewSuggestions by viewModel.previewSuggestions.collectAsStateWithLifecycle()
@@ -672,6 +676,7 @@ fun MrKeyboardAppShell(
                     )
                 }
                 composable(AppDestination.Dictionaries.route) {
+                    val settings by viewModel.settings.collectAsStateWithLifecycle()
                     val iraqiWords by viewModel.iraqiWords.collectAsStateWithLifecycle()
                     val personalWords by viewModel.personalWords.collectAsStateWithLifecycle()
                     DictionariesScreen(
@@ -741,6 +746,8 @@ fun MrKeyboardAppShell(
                     )
                 }
                 composable(AppDestination.Settings.route) {
+                    LaunchedEffect(Unit) { viewModel.ensureSettingsLoaded() }
+                    val settings by viewModel.settings.collectAsStateWithLifecycle()
                     val clipboardItems by viewModel.clipboardItems.collectAsStateWithLifecycle()
                     val arabicInkState by viewModel.arabicInkModelState.collectAsStateWithLifecycle()
                     val englishInkState by viewModel.englishInkModelState.collectAsStateWithLifecycle()
@@ -755,6 +762,7 @@ fun MrKeyboardAppShell(
                     val voicePackMessage by viewModel.voicePackMessage.collectAsStateWithLifecycle()
                     val aiSuggestionsUiState by viewModel.aiSuggestionsUiState.collectAsStateWithLifecycle()
                     val extraPackStatus by viewModel.extraPackStatus.collectAsStateWithLifecycle()
+                    val localLlmStatus by viewModel.localLlmStatus.collectAsStateWithLifecycle()
                     val translationLanguagePacks by viewModel.translationLanguagePacks.collectAsStateWithLifecycle()
                     SettingsAndAboutScreen(
                         settings = settings,
@@ -851,6 +859,16 @@ fun MrKeyboardAppShell(
                         onDeleteAiProofreadPack = viewModel::deleteAiProofreadPack,
                         onDownloadFullExtraPack = viewModel::downloadFullExtraPack,
                         onDeleteFullExtraPack = viewModel::deleteFullExtraPack,
+                        localLlmStatus = localLlmStatus,
+                        onSelectLocalLlmVariant = viewModel::selectLocalLlmVariant,
+                        onStartLocalLlmDownload = viewModel::startLocalLlmDownload,
+                        onPauseLocalLlmDownload = viewModel::pauseLocalLlmDownload,
+                        onToggleLocalLlmEnabled = viewModel::setLocalLlmEnabled,
+                        onToggleLocalLlmAutoUnloadIdle = viewModel::setLocalLlmAutoUnloadIdle,
+                        onDeleteLocalLlm = viewModel::deleteLocalLlm,
+                        onRunLocalRewrite = viewModel::rewriteWithLocalAi,
+                        onRunLocalSummarize = viewModel::summarizeWithLocalAi,
+                        onRunLocalContextualTranslate = viewModel::contextualTranslateWithLocalAi,
                         onClearLearnedWords = {
                             viewModel.clearLearnedWords()
                             cloudSyncViewModel?.syncClearLearnedWords()
@@ -896,6 +914,7 @@ fun MrKeyboardAppShell(
                     )
                 }
                 composable("shortcuts_manage") {
+                    val settings by viewModel.settings.collectAsStateWithLifecycle()
                     ShortcutsScreen(
                         shortcuts = settings.textShortcuts,
                         shortcutsEnabled = settings.shortcutsEnabled,
@@ -934,6 +953,7 @@ fun MrKeyboardAppShell(
                     )
                 }
                 composable("theme_store") {
+                    val settings by viewModel.settings.collectAsStateWithLifecycle()
                     ThemeStoreScreen(
                         activeThemeId = settings.keyboardThemeId,
                         onSelectTheme = { themeId ->

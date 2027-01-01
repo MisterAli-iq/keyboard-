@@ -30,12 +30,18 @@ import com.example.data.preferences.SwipeDeleteMode
 import com.example.data.preferences.ToolbarToolId
 import com.example.engine.AiSuggestionEngine
 import com.example.engine.AiSuggestionResult
+import com.example.engine.ExtraPackManager
 import com.example.engine.ExtraPackStatus
 import com.example.engine.FancyFontStyle
 import com.example.engine.HandwritingEngine
 import com.example.engine.InkModelState
 import com.example.engine.InkPoint
 import com.example.engine.KeyboardSoundPlayer
+import com.example.engine.LocalLlmModelManager
+import com.example.engine.LocalLlmModelVariant
+import com.example.engine.LocalLlmStatus
+import com.example.engine.LocalRewriteStyle
+import com.example.engine.LocalTranslateTarget
 import com.example.engine.OfflineVoicePackManager
 import com.example.engine.PredictionEngine
 import com.example.engine.SoundKeyKind
@@ -86,42 +92,112 @@ sealed interface AiSuggestionsUiState {
     data class Error(val message: String) : AiSuggestionsUiState
 }
 
+/**
+ * Strictly viewport-lazy ViewModel:
+ * - Zero heavy engines (Local LLM, Handwriting, Translator, Voice, SoundPool, PredictionEngine)
+ *   are created until the matching visible screen explicitly calls `ensure*Loaded()`.
+ * - Room flows stay cold (`SharingStarted.WhileSubscribed(5000)`) unless the active screen collects them.
+ */
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = (application as MrKeyboardApp).repository
-    private val extraPackManager = (application as MrKeyboardApp).extraPackManager
-    private val handwritingEngine = HandwritingEngine(application)
-    private val predictionEngine = PredictionEngine()
-    private val aiSuggestionEngine = AiSuggestionEngine()
-    private val translatorEngine = (application as MrKeyboardApp).translatorEngine
-    private val voicePackManager = OfflineVoicePackManager.getInstance(application)
-    private val soundPlayer = KeyboardSoundPlayer(application)
+    private val app = application as MrKeyboardApp
+    private val repository by lazy { app.repository }
+    private val extraPackManager by lazy { app.extraPackManager }
+    private val localLlmModelManager by lazy { app.localLlmModelManager }
+    private val translatorEngine by lazy { app.translatorEngine }
+    private val handwritingEngine by lazy { HandwritingEngine(application) }
+    private val voicePackManager by lazy { OfflineVoicePackManager.getInstance(application) }
+    private val predictionEngine by lazy { PredictionEngine() }
+    private val aiSuggestionEngine by lazy { AiSuggestionEngine() }
 
-    val settings: StateFlow<KeyboardSettings> = repository.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeyboardSettings())
+    @Volatile
+    private var soundPlayerInstance: KeyboardSoundPlayer? = null
+    private fun getOrCreateSoundPlayer(): KeyboardSoundPlayer =
+        soundPlayerInstance ?: synchronized(this) {
+            soundPlayerInstance ?: KeyboardSoundPlayer(app).also { soundPlayerInstance = it }
+        }
 
-    val clipboardItems: StateFlow<List<ClipboardEntity>> = repository.clipboardItems
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // Screen-level lazy activation flags (only true once that screen actually becomes visible)
+    @Volatile
+    var isHomeLoaded: Boolean = false
+        private set
 
-    val iraqiWords: StateFlow<List<IraqiWordEntity>> = repository.iraqiWords
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    @Volatile
+    var isCustomizeLoaded: Boolean = false
+        private set
 
-    val personalWords: StateFlow<List<PersonalWordEntity>> = repository.personalWords
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    @Volatile
+    var isSettingsLoaded: Boolean = false
+        private set
 
-    val arabicInkModelState: StateFlow<InkModelState> = handwritingEngine.arabicModelState
-    val englishInkModelState: StateFlow<InkModelState> = handwritingEngine.englishModelState
-    val isTranslatorReady: StateFlow<Boolean> = translatorEngine.isModelReady
-    val isTranslatorDownloading: StateFlow<Boolean> = translatorEngine.isDownloading
-    val translatorMessage: StateFlow<String?> = translatorEngine.downloadMessage
-    val isVoicePackReady: StateFlow<Boolean> = voicePackManager.isPackReady
-    val isVoiceArabicReady: StateFlow<Boolean> = voicePackManager.isArabicReady
-    val isVoiceEnglishReady: StateFlow<Boolean> = voicePackManager.isEnglishReady
-    val isVoicePackDownloading: StateFlow<Boolean> = voicePackManager.isDownloading
-    val voicePackProgress: StateFlow<Float> = voicePackManager.downloadProgress
-    val voicePackMessage: StateFlow<String?> = voicePackManager.statusMessage
-    val extraPackStatus: StateFlow<ExtraPackStatus> = extraPackManager.status
+    @Volatile
+    private var isExtraPackStatusBound: Boolean = false
+
+    val isSoundPlayerInitialized: Boolean
+        get() = soundPlayerInstance != null
+
+    val settings: StateFlow<KeyboardSettings> by lazy {
+        repository.settingsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeyboardSettings())
+    }
+
+    val clipboardItems: StateFlow<List<ClipboardEntity>> by lazy {
+        repository.clipboardItems
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
+    val iraqiWords: StateFlow<List<IraqiWordEntity>> by lazy {
+        repository.iraqiWords
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
+    val personalWords: StateFlow<List<PersonalWordEntity>> by lazy {
+        repository.personalWords
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
+    // Lightweight cold mirrors — zero underlying manager creation until Settings or Home visibly binds them
+    private val _arabicInkModelState = MutableStateFlow(InkModelState.CHECKING)
+    val arabicInkModelState: StateFlow<InkModelState> = _arabicInkModelState.asStateFlow()
+
+    private val _englishInkModelState = MutableStateFlow(InkModelState.CHECKING)
+    val englishInkModelState: StateFlow<InkModelState> = _englishInkModelState.asStateFlow()
+
+    private val _isTranslatorReady = MutableStateFlow(false)
+    val isTranslatorReady: StateFlow<Boolean> = _isTranslatorReady.asStateFlow()
+
+    private val _isTranslatorDownloading = MutableStateFlow(false)
+    val isTranslatorDownloading: StateFlow<Boolean> = _isTranslatorDownloading.asStateFlow()
+
+    private val _translatorMessage = MutableStateFlow<String?>(null)
+    val translatorMessage: StateFlow<String?> = _translatorMessage.asStateFlow()
+
+    private val _isVoicePackReady = MutableStateFlow(false)
+    val isVoicePackReady: StateFlow<Boolean> = _isVoicePackReady.asStateFlow()
+
+    private val _isVoiceArabicReady = MutableStateFlow(false)
+    val isVoiceArabicReady: StateFlow<Boolean> = _isVoiceArabicReady.asStateFlow()
+
+    private val _isVoiceEnglishReady = MutableStateFlow(false)
+    val isVoiceEnglishReady: StateFlow<Boolean> = _isVoiceEnglishReady.asStateFlow()
+
+    private val _isVoicePackDownloading = MutableStateFlow(false)
+    val isVoicePackDownloading: StateFlow<Boolean> = _isVoicePackDownloading.asStateFlow()
+
+    private val _voicePackProgress = MutableStateFlow(0f)
+    val voicePackProgress: StateFlow<Float> = _voicePackProgress.asStateFlow()
+
+    private val _voicePackMessage = MutableStateFlow<String?>(null)
+    val voicePackMessage: StateFlow<String?> = _voicePackMessage.asStateFlow()
+
+    private val _extraPackStatus = MutableStateFlow(ExtraPackStatus())
+    val extraPackStatus: StateFlow<ExtraPackStatus> = _extraPackStatus.asStateFlow()
+
+    private val _localLlmStatus = MutableStateFlow(LocalLlmStatus())
+    val localLlmStatus: StateFlow<LocalLlmStatus> = _localLlmStatus.asStateFlow()
+
+    private val _translationLanguagePacks = MutableStateFlow<List<TranslationLanguagePackItem>>(emptyList())
     val translationLanguagePacks: StateFlow<List<TranslationLanguagePackItem>> =
-        extraPackManager.translationLanguagePacks
+        _translationLanguagePacks.asStateFlow()
 
     private val _imeStatus = MutableStateFlow(ImeStatus())
     val imeStatus: StateFlow<ImeStatus> = _imeStatus.asStateFlow()
@@ -139,8 +215,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val aiSuggestionsUiState: StateFlow<AiSuggestionsUiState> = _aiSuggestionsUiState.asStateFlow()
     private var aiTestJob: Job? = null
 
-    init {
+    /**
+     * Loads strictly what the visible Home screen needs:
+     * IME enabled/default status + lightweight extra pack card state (off main thread).
+     */
+    fun ensureHomeLoaded() {
         refreshImeStatus()
+        if (isHomeLoaded) return
+        isHomeLoaded = true
+        bindExtraPackStatusIfNeeded()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { extraPackManager.refreshStatus() }
+            runCatching { extraPackManager.autoStartAfterInstallIfNeeded() }
+        }
+    }
+
+    /**
+     * Loads strictly what the visible Customization screen needs:
+     * background/size drafts + prediction snapshot for live preview keyboard.
+     */
+    fun ensureCustomizeLoaded() {
+        if (isCustomizeLoaded) return
+        isCustomizeLoaded = true
         viewModelScope.launch {
             repository.settingsFlow.collect { s ->
                 if (!_bgDraft.value.initialized) {
@@ -175,23 +271,77 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     refreshPreviewSuggestions(settings.value)
                 }
         }
-        viewModelScope.launch {
+    }
+
+    /**
+     * Loads strictly what the visible Settings screen needs — never runs during Home launch.
+     */
+    fun ensureSettingsLoaded() {
+        if (isSettingsLoaded) return
+        isSettingsLoaded = true
+        bindExtraPackStatusIfNeeded()
+
+        viewModelScope.launch(Dispatchers.IO) {
+            // Bind Local LLM status lazily
+            val llm = localLlmModelManager
+            launch { llm.status.collect { _localLlmStatus.value = it } }
+
+            // Bind Translation language packs lazily
+            val packs = extraPackManager
+            launch { packs.translationLanguagePacks.collect { _translationLanguagePacks.value = it } }
+
+            // Bind Handwriting, Translator & Voice pack flows lazily
+            val hw = handwritingEngine
+            launch { hw.arabicModelState.collect { _arabicInkModelState.value = it } }
+            launch { hw.englishModelState.collect { _englishInkModelState.value = it } }
+
+            val tr = translatorEngine
+            launch { tr.isModelReady.collect { _isTranslatorReady.value = it } }
+            launch { tr.isDownloading.collect { _isTranslatorDownloading.value = it } }
+            launch { tr.downloadMessage.collect { _translatorMessage.value = it } }
+
+            val vp = voicePackManager
+            launch { vp.isPackReady.collect { _isVoicePackReady.value = it } }
+            launch { vp.isArabicReady.collect { _isVoiceArabicReady.value = it } }
+            launch { vp.isEnglishReady.collect { _isVoiceEnglishReady.value = it } }
+            launch { vp.isDownloading.collect { _isVoicePackDownloading.value = it } }
+            launch { vp.downloadProgress.collect { _voicePackProgress.value = it } }
+            launch { vp.statusMessage.collect { _voicePackMessage.value = it } }
+
+            // Refresh statuses off the UI thread once Settings becomes visible
+            runCatching { packs.refreshStatus() }
+            runCatching { hw.refreshModelStatuses() }
+            runCatching { tr.checkModelAvailability() }
+            runCatching { vp.refreshPackAvailability() }
+            runCatching { llm.refreshStatus() }
+
             var lastReadyCount = -1
-            extraPackManager.status.collect { st ->
+            packs.status.collect { st ->
                 if (st.readyCount != lastReadyCount) {
                     lastReadyCount = st.readyCount
-                    runCatching { handwritingEngine.refreshModelStatuses() }
-                    runCatching { translatorEngine.checkModelAvailability() }
-                    runCatching { voicePackManager.refreshPackAvailability() }
+                    runCatching { hw.refreshModelStatuses() }
+                    runCatching { tr.checkModelAvailability() }
+                    runCatching { vp.refreshPackAvailability() }
                 }
             }
         }
-        extraPackManager.autoStartAfterInstallIfNeeded()
+    }
+
+    private fun bindExtraPackStatusIfNeeded() {
+        if (isExtraPackStatusBound) return
+        synchronized(this) {
+            if (isExtraPackStatusBound) return
+            isExtraPackStatusBound = true
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            extraPackManager.status.collect { _extraPackStatus.value = it }
+        }
     }
 
     override fun onCleared() {
         super.onCleared()
-        soundPlayer.release()
+        soundPlayerInstance?.release()
+        soundPlayerInstance = null
     }
 
     private fun refreshPreviewSuggestions(s: KeyboardSettings) {
@@ -233,6 +383,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Ultra-lightweight IME check only. Does NOT touch Settings, LLM, Handwriting, Translator, or Voice packs.
+     */
     fun refreshImeStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -249,10 +402,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _imeStatus.value = status
                 }
             }
-            runCatching { extraPackManager.refreshStatus() }
-            runCatching { handwritingEngine.refreshModelStatuses() }
-            runCatching { translatorEngine.checkModelAvailability() }
-            runCatching { voicePackManager.refreshPackAvailability() }
+            // Only refresh already-loaded Settings resources if the user actually opened Settings
+            if (isSettingsLoaded) {
+                runCatching { extraPackManager.refreshStatus() }
+                runCatching { handwritingEngine.refreshModelStatuses() }
+                runCatching { translatorEngine.checkModelAvailability() }
+                runCatching { voicePackManager.refreshPackAvailability() }
+            }
         }
     }
 
@@ -382,7 +538,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun previewSoundProfile(profile: SoundProfile, kind: SoundKeyKind = SoundKeyKind.NORMAL) {
-        soundPlayer.previewProfile(profile, settings.value.soundVolume, kind)
+        getOrCreateSoundPlayer().previewProfile(profile, settings.value.soundVolume, kind)
     }
 
     // --- General Settings ---
@@ -454,6 +610,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         aiTestJob?.cancel()
         _aiSuggestionsUiState.value = AiSuggestionsUiState.Idle
     }
+
     fun setHandwritingMode(mode: HandwritingMode) = viewModelScope.launch { repository.setHandwritingMode(mode) }
     fun setSpacebarCursorSwipeEnabled(enabled: Boolean) = viewModelScope.launch { repository.setSpacebarCursorSwipeEnabled(enabled) }
     fun setBackspaceSwipeDeleteEnabled(enabled: Boolean) = viewModelScope.launch { repository.setBackspaceSwipeDeleteEnabled(enabled) }
@@ -494,46 +651,134 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setMrShowFirstUseHint(show: Boolean) =
         viewModelScope.launch { repository.setMrShowFirstUseHint(show) }
 
-    // --- Handwriting, Offline Translation & Offline Voice ---
-    fun downloadInkModel(lang: KeyboardLanguage) = handwritingEngine.downloadModel(lang)
-    fun downloadTranslatorPack() = translatorEngine.downloadOfflinePack()
-    fun downloadVoicePack() = voicePackManager.downloadOfflineVoicePack(settings.value.activeLanguage)
+    // --- Handwriting, Offline Translation & Offline Voice (lazily initialized on demand) ---
+    fun downloadInkModel(lang: KeyboardLanguage) {
+        ensureSettingsLoaded()
+        handwritingEngine.downloadModel(lang)
+    }
+
+    fun downloadTranslatorPack() {
+        ensureSettingsLoaded()
+        translatorEngine.downloadOfflinePack()
+    }
+
+    fun downloadVoicePack() {
+        ensureSettingsLoaded()
+        voicePackManager.downloadOfflineVoicePack(settings.value.activeLanguage)
+    }
 
     fun downloadAiProofreadPack() {
+        ensureSettingsLoaded()
         extraPackManager.downloadAiProofreadPack()
     }
 
     fun deleteAiProofreadPack() {
+        ensureSettingsLoaded()
         extraPackManager.deleteAiProofreadPack()
     }
 
-    fun downloadIosEmojiPack() = extraPackManager.downloadIosEmojiPack()
-    fun deleteIosEmojiPack() = extraPackManager.deleteIosEmojiPack()
-    fun downloadLexiconPack() = extraPackManager.downloadLexiconPack()
-    fun deleteLexiconPack() = extraPackManager.deleteLexiconPack()
-    fun downloadHandwritingPack() = extraPackManager.downloadHandwritingPack()
-    fun deleteHandwritingPack() = extraPackManager.deleteHandwritingPack()
-    fun downloadOptionalVoicePack() = extraPackManager.downloadVoicePack()
-    fun deleteOptionalVoicePack() = extraPackManager.deleteVoicePack()
+    fun downloadIosEmojiPack() {
+        ensureSettingsLoaded()
+        extraPackManager.downloadIosEmojiPack()
+    }
+
+    fun deleteIosEmojiPack() {
+        ensureSettingsLoaded()
+        extraPackManager.deleteIosEmojiPack()
+    }
+
+    fun downloadLexiconPack() {
+        ensureSettingsLoaded()
+        extraPackManager.downloadLexiconPack()
+    }
+
+    fun deleteLexiconPack() {
+        ensureSettingsLoaded()
+        extraPackManager.deleteLexiconPack()
+    }
+
+    fun downloadHandwritingPack() {
+        ensureSettingsLoaded()
+        extraPackManager.downloadHandwritingPack()
+    }
+
+    fun deleteHandwritingPack() {
+        ensureSettingsLoaded()
+        extraPackManager.deleteHandwritingPack()
+    }
+
+    fun downloadOptionalVoicePack() {
+        ensureSettingsLoaded()
+        extraPackManager.downloadVoicePack()
+    }
+
+    fun deleteOptionalVoicePack() {
+        ensureSettingsLoaded()
+        extraPackManager.deleteVoicePack()
+    }
 
     fun downloadTranslationLanguage(pack: TranslationLanguagePack) {
+        ensureSettingsLoaded()
         extraPackManager.downloadTranslationLanguage(pack)
     }
 
     fun deleteTranslationLanguage(pack: TranslationLanguagePack) {
+        ensureSettingsLoaded()
         extraPackManager.deleteTranslationLanguage(pack)
     }
 
     fun downloadFullExtraPack() {
+        bindExtraPackStatusIfNeeded()
         extraPackManager.downloadAllPacks(manualTrigger = true)
     }
 
     fun deleteFullExtraPack() {
+        ensureSettingsLoaded()
         extraPackManager.deleteAllPacks()
         translatorEngine.deleteOfflineModels()
         voicePackManager.deleteOfflineModels()
         handwritingEngine.deleteDownloadedModels()
     }
+
+    // --- Independent Standalone Local LLM Pack (strictly lazy) ---
+    fun selectLocalLlmVariant(variant: LocalLlmModelVariant) {
+        ensureSettingsLoaded()
+        localLlmModelManager.selectVariant(variant)
+    }
+
+    fun startLocalLlmDownload() {
+        ensureSettingsLoaded()
+        localLlmModelManager.startDownload()
+    }
+
+    fun pauseLocalLlmDownload() {
+        ensureSettingsLoaded()
+        localLlmModelManager.pauseDownload()
+    }
+
+    fun setLocalLlmEnabled(enabled: Boolean) {
+        ensureSettingsLoaded()
+        localLlmModelManager.setEnabled(enabled)
+    }
+
+    fun setLocalLlmAutoUnloadIdle(enabled: Boolean) {
+        ensureSettingsLoaded()
+        localLlmModelManager.setAutoUnloadIdleEnabled(enabled)
+    }
+
+    fun deleteLocalLlm() {
+        ensureSettingsLoaded()
+        localLlmModelManager.deleteModel()
+    }
+
+    suspend fun rewriteWithLocalAi(text: String, style: LocalRewriteStyle) =
+        localLlmModelManager.rewriteInStyle(text, style)
+
+    suspend fun summarizeWithLocalAi(text: String) =
+        localLlmModelManager.summarizeConversation(text)
+
+    suspend fun contextualTranslateWithLocalAi(text: String, target: LocalTranslateTarget) =
+        localLlmModelManager.contextualTranslate(text, target)
 
     suspend fun recognizeHandwriting(strokes: List<List<InkPoint>>, lang: KeyboardLanguage): Pair<List<String>, Boolean> {
         val res = handwritingEngine.recognize(strokes, lang)

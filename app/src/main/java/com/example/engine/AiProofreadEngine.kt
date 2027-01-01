@@ -34,6 +34,7 @@ import java.net.UnknownHostException
 
 enum class AiProofreadTier(val badgeAr: String) {
     CLOUD("ذكاء سحابي"),
+    ON_DEVICE_LLM("بدون نت • نموذج Qwen المحلي"),
     ON_DEVICE_HYBRID("بدون نت • Gemini Nano + مصحح ذكي"),
     SMART_OFFLINE("بدون نت • مصحح ذكي")
 }
@@ -324,6 +325,30 @@ class AiProofreadEngine internal constructor(
             dialect = dialect
         )
         if (smartDraft.isBlank()) return null
+
+        // Step 1.5: Standalone downloaded full local LLM (works on all Android phones, zero keys)
+        val localLlm = appContext?.let { LocalLlmModelManager.getInstance(it) } ?: LocalLlmModelManager.loadedOrNull()
+        if (localLlm != null && localLlm.isReadyToRun()) {
+            val llmPrompt = buildProofreadPrompt(originalText, language, dialect)
+            val llmOutput = runCatching {
+                localLlm.generateText(
+                    prompt = llmPrompt,
+                    systemInstruction = "أنت مدقق لغوي محترف. أعد النص المصحّح فقط بدون أي شرح أو مقدمات أو علامات تنصيص.",
+                    temperature = 0.25,
+                    maxOutputTokens = 512
+                )
+            }.getOrNull()
+            if (!llmOutput.isNullOrBlank()) {
+                val cleanedLlm = llmOutput.trim().removeSurrounding("\"").removeSurrounding("«", "»").trim()
+                if (cleanedLlm.isNotBlank()) {
+                    return AiProofreadResult.Success(
+                        correctedText = cleanedLlm,
+                        usedOfflinePack = true,
+                        tier = AiProofreadTier.ON_DEVICE_LLM
+                    )
+                }
+            }
+        }
 
         // Step 2: Collaborate with On-Device Gemini Nano when ready on supported devices
         val nanoOutput = runCatching {

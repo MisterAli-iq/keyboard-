@@ -359,6 +359,14 @@ class AiSmartReplyEngine internal constructor(
             if (!currentCoroutineContext().isActive || isCancellationThrowable(t)) {
                 throw CancellationException("Smart reply screen analysis cancelled", t)
             }
+            if (visionRunner == null && textRunner == null && cleanVisibleText.isNotBlank()) {
+                val localResult = tryLocalLlmScreenReply(
+                    visibleScreenText = cleanVisibleText,
+                    dialect = dialect,
+                    keyboardLanguage = keyboardLanguage
+                )
+                if (localResult != null) return localResult
+            }
             Log.e(TAG, "Smart reply vision analysis failed", t)
             AiSmartReplyResult.Error(friendlyErrorMessage(t, "تعذّر فهم المحادثة واقتراح الردود."))
         } finally {
@@ -503,9 +511,63 @@ class AiSmartReplyEngine internal constructor(
             if (!currentCoroutineContext().isActive || isCancellationThrowable(t)) {
                 throw CancellationException("Smart reply dialect regeneration cancelled", t)
             }
+            if (textRunner == null) {
+                val localLlm = LocalLlmModelManager.loadedOrNull()
+                if (localLlm != null && localLlm.isReadyToRun()) {
+                    val localRaw = runCatching {
+                        localLlm.generateText(
+                            prompt = prompt + "\nأعد 4 ردود فقط، كل رد في سطر مستقل بدون ترقيم أو مقدمات.",
+                            systemInstruction = systemPromptText,
+                            temperature = 0.65,
+                            maxOutputTokens = 384
+                        )
+                    }.getOrNull()
+                    if (!localRaw.isNullOrBlank()) {
+                        val lines = localRaw.lines()
+                            .map { it.trim().replace(Regex("^[-•*\\d.)]+\\s*"), "").removeSurrounding("\"").trim() }
+                            .filter { it.length in 2..160 }
+                            .distinct()
+                            .take(6)
+                        if (lines.isNotEmpty()) {
+                            return AiAlternativesResult.Success(
+                                alternatives = lines.mapIndexed { idx, txt ->
+                                    AiProofreadAlternative(title = "رد محلي ${idx + 1}", text = txt)
+                                },
+                                usedOfflinePack = true,
+                                tier = AiProofreadTier.ON_DEVICE_LLM
+                            )
+                        }
+                    }
+                }
+            }
             Log.e(TAG, "Smart reply dialect regeneration failed", t)
             AiAlternativesResult.Error(friendlyErrorMessage(t, "تعذّر توليد ردود بهذه اللهجة."))
         }
+    }
+
+    private suspend fun tryLocalLlmScreenReply(
+        visibleScreenText: String,
+        dialect: AiProofreadDialect,
+        keyboardLanguage: KeyboardLanguage
+    ): AiSmartReplyResult.Success? {
+        val localLlm = LocalLlmModelManager.loadedOrNull() ?: return null
+        if (!localLlm.isReadyToRun()) return null
+        val prompt = buildPlainTextScreenFallbackPrompt(
+            dialect = dialect,
+            keyboardLanguage = keyboardLanguage,
+            visibleScreenText = visibleScreenText,
+            hasScreenshotImage = false
+        )
+        val raw = runCatching {
+            localLlm.generateText(
+                prompt = prompt,
+                systemInstruction = systemPromptText,
+                temperature = 0.55,
+                maxOutputTokens = 512
+            )
+        }.getOrNull() ?: return null
+        val parsed = parsePlainTextRepliesFallback(raw, visibleScreenText)
+        return parsed as? AiSmartReplyResult.Success
     }
 
     private suspend fun streamModelText(model: GenerativeModel, input: com.google.firebase.ai.type.Content): String {

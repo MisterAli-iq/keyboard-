@@ -287,6 +287,7 @@ class MrKeyboardService :
         moveLifecycleTo(Lifecycle.Event.ON_CREATE)
 
         val app = application as MrKeyboardApp
+        app.warmUpForImeIfNeeded()
         repository = app.repository
         translatorEngine = app.translatorEngine
         handwritingEngine = HandwritingEngine(applicationContext)

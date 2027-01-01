@@ -205,6 +205,29 @@ class GeminiChatEngine internal constructor(
             if (!currentCoroutineContext().isActive || isCancellationThrowable(t)) {
                 throw CancellationException("Gemini chat turn cancelled", t)
             }
+            if (chatStreamRunner == null) {
+                val localLlm = LocalLlmModelManager.loadedOrNull()
+                if (localLlm != null && localLlm.isReadyToRun()) {
+                    val localReply = runCatching {
+                        localLlm.generateChatStream(
+                            history = snapshotHistory,
+                            prompt = enrichedPrompt,
+                            systemInstruction = systemPrompt,
+                            onPartialText = onPartialText
+                        )
+                    }.getOrNull()?.trim()
+                    if (!localReply.isNullOrBlank()) {
+                        synchronized(historyLock) {
+                            turnHistory.add("user" to enrichedPrompt)
+                            turnHistory.add("model" to localReply)
+                            while (turnHistory.size > MAX_HISTORY_TURNS) {
+                                turnHistory.removeAt(0)
+                            }
+                        }
+                        return GeminiChatTurnResult.Success(localReply)
+                    }
+                }
+            }
             Log.e(TAG, "Gemini chat turn failed", t)
             GeminiChatTurnResult.Error(friendlyErrorMessage(t))
         }

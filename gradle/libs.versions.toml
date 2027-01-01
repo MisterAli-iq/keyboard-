@@ -9,7 +9,7 @@ lifecycleViewmodelCompose = "2.8.7"
 lifecycleRuntimeCompose = "2.8.7"
 activityCompose = "1.10.1"
 kotlin = "2.4.21"
-composeBom = "2024.09.00"
+composeBom = "2025.08.00"
 googleDevtoolsKsp = "2.3.14"
 navigationCompose = "2.8.9"
 roomRuntime = "2.7.0"
@@ -45,6 +45,7 @@ mlkitTranslate = "17.0.3"
 voskAndroid = "0.3.75"
 jna = "5.18.1"
 mlkitGenaiPrompt = "1.0.0"
+litertlmAndroid = "0.21.0"
 
 
 [libraries]
@@ -103,6 +104,7 @@ mlkit-digital-ink = { group = "com.google.mlkit", name = "digital-ink-recognitio
 mlkit-translate = { group = "com.google.mlkit", name = "translate", version.ref = "mlkitTranslate" }
 vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "voskAndroid" }
 mlkit-genai-prompt = { group = "com.google.mlkit", name = "genai-prompt", version.ref = "mlkitGenaiPrompt" }
+litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlmAndroid" }
 
 
 [plugins]

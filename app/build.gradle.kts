@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.mrkeyboard.kxmpzq"
     minSdk = 24
     targetSdk = 36
-    versionCode = 6
-    versionName = "1.5"
+    versionCode = 7
+    versionName = "1.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -161,6 +161,7 @@ dependencies {
   // implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
   implementation(libs.mlkit.genai.prompt)
+  implementation(libs.litertlm.android)
   implementation(libs.firebase.firestore)
 
   implementation(libs.firebase.auth)
