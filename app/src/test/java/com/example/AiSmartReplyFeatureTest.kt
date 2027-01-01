@@ -381,5 +381,186 @@ class AiSmartReplyFeatureTest {
 
         composeTestRule.onNodeWithTag("prediction_strip_bar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("prediction_ai_loading_pill").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_open_gemini_chat_strip").assertIsDisplayed()
+    }
+
+    @Test
+    fun `continuous scan shimmer stays active across cycles and chat viewport crops out keyboard`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // Continuous shimmer curves stay visibly glowing across the full 0..1 cycle
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeContinuousBorderAlpha(0f) >= 0.25f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeContinuousBorderAlpha(0.25f) >= 0.45f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeContinuousBeamAlpha(0.5f) >= 0.20f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeContinuousVeilAlpha(0.2f, 0) > 0.04f)
+        assertTrue(com.example.overlay.SmartReplyScanFlashView.computeContinuousVeilAlpha(0.5f, 2) in 0.01f..0.03f)
+
+        val flashView = com.example.overlay.SmartReplyScanFlashView(context)
+        flashView.layout(0, 0, 1080, 2400)
+        flashView.startContinuousScanAnimation()
+        assertTrue(flashView.isContinuousMode)
+        val canvasBitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        flashView.draw(android.graphics.Canvas(canvasBitmap))
+        flashView.cancelAnimation()
+        canvasBitmap.recycle()
+
+        // Keyboard viewport crop excludes bottom keyboard region cleanly
+        val crop = AiSmartReplyEngine.computeChatViewportCropRect(
+            screenWidthPx = 1080,
+            screenHeightPx = 2400,
+            keyboardTopYOnScreenPx = 1520
+        )
+        assertEquals(0, crop?.left)
+        assertEquals(0, crop?.top)
+        assertEquals(1080, crop?.right)
+        assertEquals(1520, crop?.bottom)
+
+        // RTL/LTR checkmark speaker distinction exists in prompt
+        val prompt = AiSmartReplyEngine.buildScreenAnalysisPrompt(
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC
+        )
+        assertTrue(prompt.contains("CRITICAL ARABIC RTL & ENGLISH LTR SPEAKER DETECTION"))
+        assertTrue(prompt.contains("✓✓"))
+
+        // Salvage valid replies and transcript even if model conservatively marked hasConversation=false
+        val salvaged = AiSmartReplyEngine.parseScreenReplyJson(
+            """
+            {
+              "hasConversation": false,
+              "focusedScreenTexts": ["الطرف الآخر: وينك هسه؟"],
+              "conversationSummary": "سؤال عن مكانك حالياً",
+              "lastIncomingMessage": "وينك هسه؟",
+              "detectedLanguage": "ar",
+              "replies": [
+                {"title": "طبيعي", "text": "بالطريق جاي هسه"}
+              ]
+            }
+            """.trimIndent()
+        )
+        assertTrue(salvaged is AiSmartReplyResult.Success)
+        val ok = salvaged as AiSmartReplyResult.Success
+        assertEquals("بالطريق جاي هسه", ok.replies.first().text)
+        assertTrue(ok.conversationTranscript.contains("وينك هسه؟"))
+    }
+
+    @Test
+    fun `GeminiChatEngine streams multi-turn context-aware replies and GeminiChatBar inserts replies`() = runBlocking {
+        val capturedPrompts = mutableListOf<String>()
+        val capturedHistorySizes = mutableListOf<Int>()
+        val partials = mutableListOf<String>()
+
+        val chatEngine = com.example.engine.GeminiChatEngine(
+            chatStreamRunner = { history, prompt, onPartial ->
+                capturedHistorySizes.add(history.size)
+                capturedPrompts.add(prompt)
+                onPartial("هلا حبيبي، ")
+                onPartial("هلا حبيبي، هسه مشغول شوية وراح أخابرك بعدين")
+                "هلا حبيبي، هسه مشغول شوية وراح أخابرك بعدين"
+            }
+        )
+
+        val screenCtx = com.example.engine.GeminiChatScreenContext(
+            summary = "صديق يسألك إذا فاضي هسه",
+            lastIncomingMessage = "فاضي نطلع هسه؟",
+            transcript = "الطرف الآخر: فاضي نطلع هسه؟"
+        )
+        val turn1 = chatEngine.sendMessageStream(
+            userMessage = "اعتذر منه بلطف بالعراقي",
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC,
+            screenContext = screenCtx,
+            onPartialText = { partials.add(it) }
+        )
+        assertTrue(turn1 is com.example.engine.GeminiChatTurnResult.Success)
+        assertEquals(2, partials.size)
+        assertEquals(0, capturedHistorySizes.first())
+        assertTrue(capturedPrompts.first().contains("فاضي نطلع هسه؟"))
+        assertEquals(2, chatEngine.historySize())
+
+        // Second turn keeps multi-turn memory
+        val turn2 = chatEngine.sendMessageStream(
+            userMessage = "اجعله أقصر",
+            dialect = AiProofreadDialect.IRAQI,
+            keyboardLanguage = KeyboardLanguage.ARABIC,
+            screenContext = screenCtx,
+            onPartialText = {}
+        )
+        assertTrue(turn2 is com.example.engine.GeminiChatTurnResult.Success)
+        assertEquals(2, capturedHistorySizes[1])
+        assertEquals(4, chatEngine.historySize())
+
+        chatEngine.clearConversation()
+        assertEquals(0, chatEngine.historySize())
+    }
+
+    @Test
+    fun `GeminiChatBar displays messages, quick prompts, and triggers send and insert callbacks`() {
+        val sentPrompts = mutableListOf<String>()
+        val insertedReplies = mutableListOf<String>()
+        val geminiStateFlow = MutableStateFlow(
+            com.example.engine.GeminiChatUiState(
+                isOpen = true,
+                screenContext = com.example.engine.GeminiChatScreenContext(
+                    summary = "صديقك يسأل عن موعد الاجتماع",
+                    lastIncomingMessage = "إمتى نلتقي اليوم؟"
+                ),
+                selectedDialect = AiProofreadDialect.IRAQI,
+                messages = listOf(
+                    com.example.engine.GeminiChatMessage(1L, isUser = true, text = "اكتب رد لطيف"),
+                    com.example.engine.GeminiChatMessage(2L, isUser = false, text = "على راسي، نلتقي الساعة 8 إن شاء الله")
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                ImeKeyboardPanel(
+                    settings = KeyboardSettings(
+                        activeLanguage = KeyboardLanguage.ARABIC,
+                        showNumberRow = true,
+                        showTopBar = true
+                    ),
+                    suggestions = emptyList(),
+                    clipboardItems = emptyList(),
+                    imeActionLabel = "",
+                    arabicInkModelState = InkModelState.READY,
+                    englishInkModelState = InkModelState.READY,
+                    hasActiveComposingWord = false,
+                    isPreviewMode = true,
+                    geminiChatUiStateFlow = geminiStateFlow,
+                    callbacks = ImeActionCallbacks(
+                        onKeyText = {},
+                        onBackspace = {},
+                        onSpace = {},
+                        onEnter = {},
+                        onToggleLanguage = {},
+                        onPickSuggestion = {},
+                        onSendGeminiChatMessage = { sentPrompts.add(it) },
+                        onInsertGeminiReply = { insertedReplies.add(it) },
+                        onInsertEmoji = {},
+                        onInsertClipboardItem = {},
+                        onCopyClipboardAgain = {},
+                        onTogglePinClipboard = {},
+                        onDeleteClipboard = {},
+                        onClearUnpinnedClipboard = {},
+                        onRecognizeHandwriting = { _, _ -> emptyList<String>() to false },
+                        onDownloadInkModel = {},
+                        onSwitchHandwritingMode = {},
+                        onOpenSettings = {},
+                        onShowKeyboardPicker = {}
+                    )
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("gemini_chat_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("gemini_msg_bubble_1").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_gemini_insert_1").performClick()
+        assertEquals(listOf("على راسي، نلتقي الساعة 8 إن شاء الله"), insertedReplies)
+
+        composeTestRule.onNodeWithTag("chip_gemini_quick_smart_reply").performClick()
+        assertEquals(1, sentPrompts.size)
+        assertTrue(sentPrompts.first().contains("رد ذكي"))
     }
 }

@@ -77,6 +77,7 @@ fun AiProofreadAlternativesOverlay(
     onUndoToOriginal: () -> Unit,
     onRetryAlternatives: () -> Unit,
     onRescanScreen: () -> Unit = {},
+    onOpenGeminiChat: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -181,6 +182,29 @@ fun AiProofreadAlternativesOverlay(
 
                         if (isSmartReply) {
                             Surface(
+                                onClick = onOpenGeminiChat,
+                                color = Color(0xFF4285F4),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_ai_open_gemini_chat")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = if (isArabicUi) "✦ جيمناي" else "✦ Gemini",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = titleFont,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Surface(
                                 onClick = onRescanScreen,
                                 color = palette.specialKeyColor.copy(alpha = 0.9f),
                                 shape = RoundedCornerShape(10.dp),
@@ -194,14 +218,14 @@ fun AiProofreadAlternativesOverlay(
                                     .testTag("btn_ai_smart_reply_rescan")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = if (isArabicUi) "↻ مسح الشاشة" else "↻ Re-scan",
+                                        text = if (isArabicUi) "↻ مسح" else "↻ Scan",
                                         color = palette.keyTextColor,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = titleFont,
                                         maxLines = 1

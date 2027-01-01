@@ -218,7 +218,12 @@ class MrFloatingCaptureService : Service() {
             }
 
             MrOverlayActions.ACTION_CAPTURE_SMART_REPLY_SCREEN -> {
-                captureFullScreenForSmartReply()
+                val left = intent.getIntExtra(MrOverlayActions.EXTRA_RECT_LEFT, 0)
+                val top = intent.getIntExtra(MrOverlayActions.EXTRA_RECT_TOP, 0)
+                val right = intent.getIntExtra(MrOverlayActions.EXTRA_RECT_RIGHT, 0)
+                val bottom = intent.getIntExtra(MrOverlayActions.EXTRA_RECT_BOTTOM, 0)
+                val cropRect = if (right > left && bottom > top) Rect(left, top, right, bottom) else null
+                captureFullScreenForSmartReply(cropRectPx = cropRect)
             }
 
             MrOverlayActions.ACTION_PIN_FLOATING -> {
@@ -1095,12 +1100,12 @@ class MrFloatingCaptureService : Service() {
         }
     }
 
-    private fun captureFullScreenForSmartReply() {
+    private fun captureFullScreenForSmartReply(cropRectPx: Rect? = null) {
         captureJob?.cancel()
         captureJob = serviceScope.launch {
             val outcome = if (MrScreenCaptureAccessibilityService.isReady()) {
                 delay(180L)
-                MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = null)
+                MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRectPx)
             } else {
                 promoteToForeground(useMediaProjectionType = true)
                 val projection = obtainMediaProjection()
@@ -1117,11 +1122,11 @@ class MrFloatingCaptureService : Service() {
                     screenWidthPx = realW,
                     screenHeightPx = realH,
                     densityDpi = realDpi,
-                    cropRectPx = null
+                    cropRectPx = cropRectPx
                 )
             }
             if (outcome is FrameCaptureResult.Success) {
-                SmartReplyScanFlashOverlay.showIfPermitted(this@MrFloatingCaptureService)
+                SmartReplyScanFlashOverlay.startContinuous(this@MrFloatingCaptureService)
             } else if (outcome is FrameCaptureResult.ProjectionRevoked && !MrScreenCaptureAccessibilityService.isReady()) {
                 MrCapturedTextBridge.clearMediaProjectionGrant()
             }

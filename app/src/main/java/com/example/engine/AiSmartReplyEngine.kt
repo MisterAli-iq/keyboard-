@@ -1,6 +1,7 @@
 package com.example.engine
 
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import com.example.data.preferences.AiProofreadDialect
@@ -10,6 +11,7 @@ import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseStoppedException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
@@ -37,7 +39,8 @@ data class AiSmartReplySession(
     val detectedLanguage: String,
     val dialect: AiProofreadDialect,
     val replies: List<AiProofreadAlternative>,
-    val appliedReplyText: String = ""
+    val appliedReplyText: String = "",
+    val conversationTranscript: String = ""
 )
 
 sealed interface AiSmartReplyResult {
@@ -45,7 +48,8 @@ sealed interface AiSmartReplyResult {
         val conversationSummary: String,
         val lastIncomingMessage: String,
         val detectedLanguage: String,
-        val replies: List<AiProofreadAlternative>
+        val replies: List<AiProofreadAlternative>,
+        val conversationTranscript: String = ""
     ) : AiSmartReplyResult
 
     data object NoConversationFound : AiSmartReplyResult
@@ -56,10 +60,12 @@ sealed interface AiSmartReplyResult {
 /**
  * Advanced multimodal Google Gemini conversation-understanding & smart-reply engine powered by
  * Firebase AI Logic (`Firebase.ai`):
- * - Primary model: `gemini-4-hydrogen` (`ThinkingLevel.LOW`) for deep visual chat reading,
- *   nuanced social context understanding, and authentic dialect fluency (with deep Iraqi Arabic focus).
+ * - Primary model: `gemini-4-hydrogen` (`ThinkingLevel.LOW`, `maxOutputTokens = 8192`) for deep
+ *   visual chat reading (both Arabic RTL and English LTR apps), accurate speaker separation
+ *   (read-receipt checkmarks + bubble tint + chronological bottom-to-top ordering), and authentic
+ *   dialect fluency (with deep Iraqi Arabic focus).
  * - Automatic split-timeout failover (`25s` primary -> `35s` fallback) to `gemini-3.5-flash-lite`
- *   (`ThinkingLevel.MINIMAL`) on transient timeout/rate-limit/5xx errors.
+ *   (`ThinkingLevel.MINIMAL`, `maxOutputTokens = 8192`) on transient timeout/rate-limit/5xx errors.
  * - Uses streaming (`generateContentStream`) + structured JSON schema (`Schema.obj`) with
  *   transparent error propagation (never returns fabricated mock replies).
  */
@@ -70,10 +76,10 @@ class AiSmartReplyEngine internal constructor(
     constructor() : this(visionRunner = null, textRunner = null)
 
     private val systemPromptText = """
-        You are an elite conversational AI inside an Arabic/English Android keyboard ("Mr. Keyboard").
-        Your specialty is reading mobile chat screenshots (WhatsApp, Telegram, Instagram, Messenger, SMS, X, etc.),
-        deeply understanding the entire conversation flow, tone, relationship, questions, emotions, and subtext,
-        and crafting natural, human-sounding, ready-to-send replies.
+        You are Google Gemini conversational intelligence inside an Arabic/English Android keyboard ("Mr. Keyboard").
+        Your specialty is reading mobile chat screenshots (WhatsApp, Telegram, Instagram, Messenger, Snapchat, SMS, X, Facebook, TikTok, email),
+        accurately distinguishing who said what in BOTH Arabic RTL and English LTR layouts, deeply understanding the entire conversation flow,
+        tone, relationship, questions, emotions, jokes, and subtext, and crafting natural, human-sounding, ready-to-send replies.
         You have exceptional mastery of Iraqi Arabic (اللهجة العراقية) alongside Modern Standard Arabic (الفصحى),
         Gulf (الخليجية), Egyptian (المصرية), and Syrian Levantine (السورية الشامية) dialects.
         Never sound robotic, translated, stiff, or generic. Write exactly like a real native speaker texting.
@@ -81,40 +87,41 @@ class AiSmartReplyEngine internal constructor(
     """.trimIndent()
 
     private val screenReplySchema = Schema.obj(
-        mapOf(
+        properties = mapOf(
             "hasConversation" to Schema.boolean(
-                "true if readable messages, chat text, post, email, comment, or text needing a reply is visible on screen; false if blank/unreadable."
+                "true if ANY readable message, chat text, comment, post, caption, DM, or text that can be replied to is visible on screen; false ONLY if the screen is blank or has zero readable text."
             ),
             "focusedScreenTexts" to Schema.array(
-                items = Schema.string("Individual readable chat message or on-screen text snippet extracted cleanly in order."),
-                description = "Key visible chat messages or text snippets read directly from the screen (ignoring status bars, navigation bars, icons, buttons, and keyboard)."
+                items = Schema.string("Concise chronological chat turn labeled 'الطرف الآخر: <text>' or 'أنت: <text>' (or raw visible text snippet)."),
+                description = "Up to 8 most recent readable messages from top to bottom (newest last), ignoring keyboard keys, status bar, and UI icons."
             ),
             "conversationSummary" to Schema.string(
-                "Concise Arabic summary (1-2 short sentences) of what the visible conversation or message is about and the other person's tone/intent."
+                "Concise Arabic summary (1-2 short sentences) explaining what the other person said/asked and the exact tone of the chat."
             ),
             "lastIncomingMessage" to Schema.string(
-                "The exact key incoming message(s) or question from the other person that the user should reply to."
+                "The exact latest incoming message(s) or question from the OTHER person that the user should reply to (copied accurately)."
             ),
             "detectedLanguage" to Schema.string(
                 "Primary language of the conversation: 'ar', 'en', or 'mixed'."
             ),
             "replies" to Schema.array(
                 items = Schema.obj(
-                    mapOf(
+                    properties = mapOf(
                         "title" to Schema.string("Very short 1-2 word Arabic tone label, e.g. طبيعي، ودود، مختصر، مؤدب، متفاعل."),
                         "text" to Schema.string("The complete ready-to-send reply message matching the requested dialect naturally.")
                     )
                 ),
-                description = "5 distinct, natural, context-aware replies ranging from direct and warm to concise, polite, and engaging."
+                description = "5 distinct, natural, context-aware replies directly answering the other person's message."
             )
-        )
+        ),
+        optionalProperties = listOf("focusedScreenTexts", "detectedLanguage")
     )
 
     private val dialectRepliesSchema = Schema.obj(
-        mapOf(
+        properties = mapOf(
             "replies" to Schema.array(
                 items = Schema.obj(
-                    mapOf(
+                    properties = mapOf(
                         "title" to Schema.string("Very short 1-2 word Arabic tone label, e.g. طبيعي، ودود، مختصر، مؤدب، متفاعل."),
                         "text" to Schema.string("The complete ready-to-send reply message in the exact target dialect.")
                     )
@@ -128,9 +135,9 @@ class AiSmartReplyEngine internal constructor(
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
             generationConfig = generationConfig {
-                temperature = 0.65f
+                temperature = 0.55f
                 topP = 0.92f
-                maxOutputTokens = 4096
+                maxOutputTokens = 8192
                 responseMimeType = "application/json"
                 responseSchema = screenReplySchema
                 thinkingConfig = thinkingConfig {
@@ -145,9 +152,9 @@ class AiSmartReplyEngine internal constructor(
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
             generationConfig = generationConfig {
-                temperature = 0.65f
+                temperature = 0.55f
                 topP = 0.92f
-                maxOutputTokens = 4096
+                maxOutputTokens = 8192
                 responseMimeType = "application/json"
                 responseSchema = screenReplySchema
                 thinkingConfig = thinkingConfig {
@@ -200,7 +207,7 @@ class AiSmartReplyEngine internal constructor(
     }
 
     /**
-     * Captures full conversational context from a screen screenshot and returns 4–6 natural,
+     * Captures full conversational context from a screen screenshot and returns 5 natural,
      * ready-to-send replies in the requested [dialect] (defaulting to authentic Iraqi Arabic when preferred).
      */
     suspend fun analyzeScreenAndSuggestReplies(
@@ -229,7 +236,7 @@ class AiSmartReplyEngine internal constructor(
             }
 
             if (rawJson.isBlank()) {
-                return AiSmartReplyResult.Error("لم يُرجع الذكاء الاصطناعي ردوداً مقترحة.")
+                return AiSmartReplyResult.Error("لم يُرجع جيمناي ردوداً مقترحة.")
             }
 
             parseScreenReplyJson(rawJson)
@@ -262,11 +269,13 @@ class AiSmartReplyEngine internal constructor(
         detectedLanguage: String,
         dialect: AiProofreadDialect,
         keyboardLanguage: KeyboardLanguage,
-        bypassCache: Boolean = false
+        bypassCache: Boolean = false,
+        conversationTranscript: String = ""
     ): AiAlternativesResult {
         val summaryClean = conversationSummary.trim()
         val incomingClean = lastIncomingMessage.trim()
-        if (summaryClean.isEmpty() && incomingClean.isEmpty()) {
+        val transcriptClean = conversationTranscript.trim()
+        if (summaryClean.isEmpty() && incomingClean.isEmpty() && transcriptClean.isEmpty()) {
             return AiAlternativesResult.Error("لا توجد محادثة محفوظة بعد؛ اضغط مسح الشاشة أولاً.")
         }
 
@@ -289,7 +298,8 @@ class AiSmartReplyEngine internal constructor(
             detectedLanguage = detectedLanguage,
             dialect = dialect,
             keyboardLanguage = keyboardLanguage,
-            freshVariation = bypassCache
+            freshVariation = bypassCache,
+            conversationTranscript = transcriptClean
         )
 
         return try {
@@ -306,7 +316,7 @@ class AiSmartReplyEngine internal constructor(
             }
 
             if (rawJson.isBlank()) {
-                return AiAlternativesResult.Error("لم يُرجع الذكاء الاصطناعي ردوداً لهذه اللهجة.")
+                return AiAlternativesResult.Error("لم يُرجع جيمناي ردوداً لهذه اللهجة.")
             }
 
             val parsed = parseRepliesArrayJson(rawJson)
@@ -379,7 +389,7 @@ class AiSmartReplyEngine internal constructor(
 
     private fun shouldFallback(t: Throwable): Boolean {
         if (t is CancellationException && t !is TimeoutCancellationException) return false
-        if (t is TimeoutCancellationException || t is RequestTimeoutException || t is QuotaExceededException) {
+        if (t is TimeoutCancellationException || t is RequestTimeoutException || t is QuotaExceededException || t is ResponseStoppedException) {
             return true
         }
         if (t is ServerException) {
@@ -433,7 +443,27 @@ class AiSmartReplyEngine internal constructor(
         internal const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
-        private const val MAX_VISION_SIDE_PX = 1440
+        private const val MAX_VISION_SIDE_PX = 1600
+
+        /**
+         * Computes a crop rectangle covering ONLY the visible app viewport ABOVE the on-screen keyboard.
+         * Excluding the bottom keyboard prevents Gemini from wasting visual resolution on keyboard keys
+         * or accidentally reading key labels/suggestions instead of the actual conversation.
+         * Returns `null` (full screen) if the keyboard bounds are unavailable or invalid.
+         */
+        fun computeChatViewportCropRect(
+            screenWidthPx: Int,
+            screenHeightPx: Int,
+            keyboardTopYOnScreenPx: Int
+        ): Rect? {
+            if (screenWidthPx <= 0 || screenHeightPx <= 0) return null
+            val minReasonableTop = (screenHeightPx * 0.25f).roundToInt()
+            val maxReasonableTop = screenHeightPx - 80
+            if (keyboardTopYOnScreenPx !in minReasonableTop..maxReasonableTop) {
+                return null
+            }
+            return Rect(0, 0, screenWidthPx, keyboardTopYOnScreenPx)
+        }
 
         internal fun scaleBitmapForVision(source: Bitmap, maxSidePx: Int = MAX_VISION_SIDE_PX): Bitmap {
             val w = source.width
@@ -500,21 +530,34 @@ class AiSmartReplyEngine internal constructor(
                 "Write all replies in Arabic strictly following the target dialect below (unless the entire chat on screen is exclusively in another language like English, in which case reply naturally in that language or Arabic if appropriate)."
             }
             return """
-                Scan the ENTIRE visible screen above the on-screen keyboard at the bottom.
+                Carefully examine the visible app screen and deeply understand the conversation so you can write smart replies on behalf of the phone's owner (المستخدم / "أنت").
+
                 STRICT TEXT FOCUS RULES:
-                - FOCUS EXCLUSIVELY on ALL readable text content on the screen: chat bubbles, quoted replies, comments, captions, posts, DMs, or emails.
-                - COMPLETELY IGNORE the on-screen keyboard at the bottom, phone status bar (time/battery/signal), app headers/tabs/icons, empty backgrounds, and UI buttons.
-                - First extract the key readable messages/texts you see into `focusedScreenTexts` word-for-word so you never miss a detail, question, date, name, or nuance!
-                1. Distinguish incoming messages sent by the OTHER person (usually aligned on the left/grey/white bubble, or the post/comment author) from the user's own already-sent messages (usually aligned on the right/colored bubble).
-                2. Understand the FULL conversational context from those extracted texts: what was asked, offered, shared, joked about, apologized for, or requested — especially the latest incoming text(s) waiting for a reply!
-                3. If the screen contains no readable message, chat, post, comment, or text to reply to, set hasConversation = false, focusedScreenTexts = [], and replies = [].
-                4. Otherwise, set hasConversation = true, summarize the context briefly in Arabic (`conversationSummary`), quote the exact latest incoming text(s) (`lastIncomingMessage`), and craft EXACTLY 5 distinct, ready-to-send replies directly addressing those exact visible texts:
+                - FOCUS EXCLUSIVELY on readable conversation content: chat bubbles, quoted/replied-to messages, voice-note labels, comments, captions, posts, DMs, or emails.
+                - COMPLETELY IGNORE any on-screen keyboard if visible, phone status bar (clock/battery/signal), app top/bottom chrome, timestamps alone, and decorative buttons.
+                - READ IN CHRONOLOGICAL ORDER FROM TOP TO BOTTOM (the messages closest to the BOTTOM are the NEWEST and most important!).
+
+                CRITICAL ARABIC RTL & ENGLISH LTR SPEAKER DETECTION (DO NOT MIX UP WHO SENT WHAT!):
+                - NEVER blindly guess speaker by left/right alone because Arabic RTL apps (WhatsApp, Telegram, Messenger, Instagram in Arabic UI) mirror alignment!
+                - **USER'S OWN SENT MESSAGES («أنت»)**: Look for **delivery/read checkmarks (`✓`, `✓✓`, blue ticks, "تمت القراءة", "Seen", "Delivered")** inside or beside the bubble, AND/OR **accent/colored bubbles (green, teal, blue, purple)**! Even if on the left in Arabic RTL or on the right in LTR, checkmarks + colored bubble = the USER's own message!
+                - **OTHER PERSON'S INCOMING MESSAGES («الطرف الآخر»)**: Bubbles **WITHOUT checkmarks**, usually **white/light-grey (light mode) or dark-grey/charcoal (dark mode)**, or showing the other person's name/avatar!
+                - If there is a quoted reply inside a bubble, understand which previous message is being answered!
+
+                STEP-BY-STEP TASK:
+                1. Extract the last 2–8 visible messages chronologically into `focusedScreenTexts` as concise strings prefixed with `الطرف الآخر: ` or `أنت: ` (word-for-word accurate so you never miss any name, number, time, place, question, or emotion!).
+                2. Understand the EXACT conversational intent:
+                   - If the newest message(s) at the bottom are from «الطرف الآخر», craft replies that directly answer THEIR latest question/statement/emotion while respecting the earlier context above!
+                   - If the user already sent the very last message, craft helpful natural follow-ups that continue the thread appropriately!
+                   - Even a single short greeting («هلا»، «السلام عليكم»، «وينك»، «شكو ماكو»), a social media comment, a post, or a short DM IS a valid conversation — set `hasConversation = true` and generate great replies!
+                   - Set `hasConversation = false` ONLY if the screen is completely blank, a wallpaper, or contains zero readable message/post/text to reply to.
+                3. Write a crisp Arabic `conversationSummary` (1–2 short sentences describing what the other person said/wants) and copy the exact latest incoming message(s) into `lastIncomingMessage`.
+                4. Craft EXACTLY 5 distinct, natural, ready-to-send replies directly responding to the conversation:
                    - Reply 1 (title: "طبيعي"): The single best, most natural direct response (clear and tap-ready for the suggestion strip).
                    - Reply 2 (title: "ودود"): Warm, friendly, emotionally resonant reply.
                    - Reply 3 (title: "مختصر"): Short, punchy, quick-tap reply (2–6 words, ideal for the suggestion strip!).
                    - Reply 4 (title: "مؤدب"): Respectful, gracious, considerate reply.
                    - Reply 5 (title: "متفاعل"): Engaging reply that keeps the conversation flowing (thoughtful follow-up question or next step).
-                5. Keep replies concise and chat-ready (usually 3 to 18 words each, no quotation marks, no explanations, no numbering inside `text`).
+                5. Keep replies concise and chat-ready (usually 3 to 20 words each, NO quotation marks, NO explanations, NO numbering inside `text`).
 
                 $langHint
 
@@ -528,7 +571,8 @@ class AiSmartReplyEngine internal constructor(
             detectedLanguage: String,
             dialect: AiProofreadDialect,
             keyboardLanguage: KeyboardLanguage,
-            freshVariation: Boolean
+            freshVariation: Boolean,
+            conversationTranscript: String = ""
         ): String {
             val dialectRules = dialectStyleInstructions(dialect)
             val variationNote = if (freshVariation) {
@@ -536,10 +580,15 @@ class AiSmartReplyEngine internal constructor(
             } else {
                 "Craft natural, realistic, ready-to-send replies tailored to this exact conversation."
             }
+            val transcriptBlock = if (conversationTranscript.isNotBlank()) {
+                "\nRecent conversation transcript (top=oldest, bottom=newest):\n$conversationTranscript\n"
+            } else {
+                ""
+            }
             return """
-                You are crafting smart conversation replies for a mobile chat.
+                You are crafting smart conversation replies on behalf of the user ("أنت") replying to the other person ("الطرف الآخر") in a mobile chat.
                 Conversation summary: $conversationSummary
-                Latest incoming message to reply to: $lastIncomingMessage
+                Latest incoming message to reply to: $lastIncomingMessage$transcriptBlock
                 Detected conversation language: $detectedLanguage
                 User keyboard language: ${keyboardLanguage.name}
 
@@ -557,31 +606,51 @@ class AiSmartReplyEngine internal constructor(
         }
 
         internal fun parseScreenReplyJson(raw: String): AiSmartReplyResult {
-            val cleaned = stripCodeFences(raw)
-            val json = runCatching { JSONObject(cleaned) }.getOrNull()
-                ?: return AiSmartReplyResult.Error("تعذّرت قراءة استجابة الذكاء الاصطناعي.")
+            val jsonCandidate = extractJsonObjectCandidate(raw)
+            val json = runCatching { JSONObject(jsonCandidate) }.getOrNull()
+                ?: return AiSmartReplyResult.Error("تعذّرت قراءة استجابة جيمناي، حاول مجدداً.")
 
             val hasConversation = json.optBoolean("hasConversation", true)
             val summary = sanitizeReplyText(json.optString("conversationSummary", ""))
             val lastIncoming = sanitizeReplyText(json.optString("lastIncomingMessage", ""))
             val detectedLang = json.optString("detectedLanguage", "ar").trim().ifBlank { "ar" }
+            val transcriptLines = buildList {
+                val arr = json.optJSONArray("focusedScreenTexts")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val line = sanitizeReplyText(arr.optString(i, ""))
+                        if (line.isNotBlank()) add(line)
+                    }
+                }
+            }
+            val transcript = transcriptLines.joinToString("\n")
             val replies = parseRepliesFromJsonObject(json)
 
-            if (!hasConversation || replies.isEmpty()) {
+            // Never discard valid generated replies if Gemini conservatively flagged hasConversation=false
+            if (replies.isEmpty() || (!hasConversation && summary.isBlank() && lastIncoming.isBlank() && transcriptLines.isEmpty())) {
                 return AiSmartReplyResult.NoConversationFound
             }
 
+            val resolvedLastIncoming = lastIncoming.ifBlank {
+                transcriptLines.lastOrNull { it.startsWith("الطرف الآخر") }
+                    ?.substringAfter(':')
+                    ?.trim()
+                    ?.ifBlank { null }
+                    ?: transcriptLines.lastOrNull()
+                    ?: summary
+            }
             return AiSmartReplyResult.Success(
-                conversationSummary = summary.ifBlank { lastIncoming.take(90) },
-                lastIncomingMessage = lastIncoming.ifBlank { summary },
+                conversationSummary = summary.ifBlank { resolvedLastIncoming.take(100) },
+                lastIncomingMessage = resolvedLastIncoming,
                 detectedLanguage = detectedLang,
-                replies = replies
+                replies = replies,
+                conversationTranscript = transcript
             )
         }
 
         internal fun parseRepliesArrayJson(raw: String): List<AiProofreadAlternative> {
-            val cleaned = stripCodeFences(raw)
-            val json = runCatching { JSONObject(cleaned) }.getOrNull() ?: return emptyList()
+            val jsonCandidate = extractJsonObjectCandidate(raw)
+            val json = runCatching { JSONObject(jsonCandidate) }.getOrNull() ?: return emptyList()
             return parseRepliesFromJsonObject(json)
         }
 
@@ -602,6 +671,13 @@ class AiSmartReplyEngine internal constructor(
                 if (out.size >= 6) break
             }
             return out
+        }
+
+        private fun extractJsonObjectCandidate(raw: String): String {
+            val trimmed = stripCodeFences(raw)
+            val start = trimmed.indexOf('{')
+            val end = trimmed.lastIndexOf('}')
+            return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
         }
 
         private fun stripCodeFences(raw: String): String {

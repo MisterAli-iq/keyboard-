@@ -7,6 +7,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.SystemClock
@@ -21,6 +22,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputMethodManager
@@ -71,6 +73,11 @@ import com.example.engine.AiSuggestionResult
 import com.example.engine.FancyFontStyle
 import com.example.engine.FancyFontTransformer
 import com.example.engine.FrameCaptureResult
+import com.example.engine.GeminiChatEngine
+import com.example.engine.GeminiChatMessage
+import com.example.engine.GeminiChatScreenContext
+import com.example.engine.GeminiChatTurnResult
+import com.example.engine.GeminiChatUiState
 import com.example.engine.HandwritingEngine
 import com.example.engine.IosEmojiAtlas
 import com.example.engine.KeyboardSoundPlayer
@@ -153,6 +160,7 @@ class MrKeyboardService :
     private val aiSuggestionEngine = AiSuggestionEngine()
     private val aiProofreadEngine by lazy { AiProofreadEngine(applicationContext) }
     private val aiSmartReplyEngine by lazy { AiSmartReplyEngine() }
+    private val geminiChatEngine by lazy { GeminiChatEngine() }
     private lateinit var handwritingEngine: HandwritingEngine
     private lateinit var translatorEngine: TranslatorEngine
     private lateinit var voiceController: VoiceInputController
@@ -166,11 +174,15 @@ class MrKeyboardService :
     private val aiThinkingState = MutableStateFlow(false)
     private val aiStatusMessageState = MutableStateFlow<String?>(null)
     private val aiProofreadUiState = MutableStateFlow(AiProofreadUiState())
+    private val geminiChatUiState = MutableStateFlow(GeminiChatUiState())
+    private var geminiNextMessageId: Long = 1L
     private var activeProofreadSession: AiProofreadSession? = null
     private var activeSmartReplySession: AiSmartReplySession? = null
     private var lastSmartReplyDialect: com.example.data.preferences.AiProofreadDialect? = null
     @Volatile
     private var smartReplyOpenOverlayWhenCaptured: Boolean = false
+    @Volatile
+    private var smartReplyOpenGeminiWhenCaptured: Boolean = false
     private val deletedWordsStack = SmartDeletedWordsStack()
     private val deletedUndoCountState = MutableStateFlow(0)
     private var pendingFreshDeletionSession = false
@@ -224,6 +236,7 @@ class MrKeyboardService :
     private var aiProofreadJob: Job? = null
     private var aiProofreadPrefetchJob: Job? = null
     private var aiSmartReplyJob: Job? = null
+    private var geminiChatJob: Job? = null
     private var aiStatusClearJob: Job? = null
     @Volatile
     private var lastLiveAiContextKey: String = ""
@@ -631,6 +644,14 @@ class MrKeyboardService :
                         onRetryAiProofreadAlternatives = { handleRetryAiAlternatives() },
                         onRescanAiSmartReplyScreen = { startAiSmartReplyScreenScan(openOverlayWhenDone = true) },
                         onDismissAiProofreadWindow = { dismissAiProofreadAlternativesWindow() },
+                        onOpenGeminiChat = { openGeminiChat() },
+                        onCloseGeminiChat = { closeGeminiChat() },
+                        onToggleGeminiChatExpanded = { toggleGeminiChatExpanded() },
+                        onSendGeminiChatMessage = { prompt -> sendGeminiChatMessage(prompt) },
+                        onClearGeminiChat = { clearGeminiChat() },
+                        onCycleGeminiChatDialect = { cycleGeminiChatDialect() },
+                        onInsertGeminiReply = { text -> insertGeminiReplyToEditor(text) },
+                        onScanScreenIntoGeminiChat = { scanScreenIntoGeminiChat() },
                         onCopySuggestion = { text ->
                             performFeedback(SoundKeyKind.NORMAL)
                             copyToSystemClipboard(text)
@@ -886,6 +907,7 @@ class MrKeyboardService :
                         aiThinkingFlow = aiThinkingState,
                         aiStatusMessageFlow = aiStatusMessageState,
                         aiProofreadUiStateFlow = aiProofreadUiState,
+                        geminiChatUiStateFlow = geminiChatUiState,
                         clipboardItems = emptyList(),
                         clipboardItemsFlow = repository.clipboardItems,
                         imeActionLabel = imeActionLabelState.value,
@@ -1057,6 +1079,7 @@ class MrKeyboardService :
         isWindowCurrentlyShown = false
         needsSessionReset = true
         didResetForCurrentShow = false
+        SmartReplyScanFlashOverlay.stopWithFadeOut()
         resetInputViewTouchState()
         translateClearTokenState.intValue += 1
         MrCapturedTextBridge.updateMrDockSlotScreenRect(null)
@@ -1266,6 +1289,7 @@ class MrKeyboardService :
 
     override fun onDestroy() {
         super.onDestroy()
+        SmartReplyScanFlashOverlay.dismiss()
         flushPendingDeletedUndoPersist()
         clipboardManager?.removePrimaryClipChangedListener(clipListener)
         feedbackExecutor.shutdownNow()
@@ -3167,7 +3191,31 @@ class MrKeyboardService :
         }
     }
 
-    private fun startAiSmartReplyScreenScan(openOverlayWhenDone: Boolean) {
+    private fun computeSmartReplyCropRect(): Rect? {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return null
+        val (screenW, screenH) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = wm.maximumWindowMetrics.bounds
+            bounds.width() to bounds.height()
+        } else {
+            val dm = resources.displayMetrics
+            dm.widthPixels to dm.heightPixels
+        }
+        val inputView = cachedInputView ?: return null
+        if (inputView.height <= 0) return null
+        val loc = IntArray(2)
+        inputView.getLocationOnScreen(loc)
+        val keyboardTopY = loc[1].takeIf { it > 0 } ?: (screenH - inputView.height)
+        return AiSmartReplyEngine.computeChatViewportCropRect(
+            screenWidthPx = screenW,
+            screenHeightPx = screenH,
+            keyboardTopYOnScreenPx = keyboardTopY
+        )
+    }
+
+    private fun startAiSmartReplyScreenScan(
+        openOverlayWhenDone: Boolean,
+        openGeminiWhenDone: Boolean = false
+    ) {
         val settingsSnap = latestSettings
         if (isPasswordField) {
             showTemporaryAiStatus("مسح الشاشة للردود الذكية متوقف في حقول كلمات المرور")
@@ -3179,6 +3227,7 @@ class MrKeyboardService :
 
         val targetDialect = resolvePreferredSmartReplyDialect(settingsSnap)
         smartReplyOpenOverlayWhenCaptured = openOverlayWhenDone
+        smartReplyOpenGeminiWhenCaptured = openGeminiWhenDone
         proofreadRestartGuardUntilMs = SystemClock.uptimeMillis() + 8000L
 
         if (!MrCapturedTextBridge.hasAnyScreenCapturePermission()) {
@@ -3202,20 +3251,28 @@ class MrKeyboardService :
             conversationSummary = activeSmartReplySession?.conversationSummary.orEmpty(),
             alternativesError = null
         )
-        showTemporaryAiStatus("جارٍ مسح الشاشة وفهم النصوص...")
+        showTemporaryAiStatus("جارٍ مسح الشاشة وفهم المحادثة بجيمناي...")
 
+        val cropRect = computeSmartReplyCropRect()
         if (MrScreenCaptureAccessibilityService.isReady()) {
             aiSmartReplyJob = serviceScope.launch(Dispatchers.IO) {
-                val outcome = MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = null)
+                val outcome = MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRect)
                 if (outcome is FrameCaptureResult.Success) {
-                    SmartReplyScanFlashOverlay.showIfPermitted(this@MrKeyboardService)
+                    SmartReplyScanFlashOverlay.startContinuous(this@MrKeyboardService)
                 }
                 withContext(Dispatchers.Main.immediate) {
                     handleSmartReplyCapturedFrame(outcome = outcome, openOverlayWhenDone = openOverlayWhenDone)
                 }
             }
         } else {
-            MrFloatingCaptureService.sendAction(this, MrOverlayActions.ACTION_CAPTURE_SMART_REPLY_SCREEN)
+            MrFloatingCaptureService.sendAction(this, MrOverlayActions.ACTION_CAPTURE_SMART_REPLY_SCREEN) {
+                if (cropRect != null) {
+                    putExtra(MrOverlayActions.EXTRA_RECT_LEFT, cropRect.left)
+                    putExtra(MrOverlayActions.EXTRA_RECT_TOP, cropRect.top)
+                    putExtra(MrOverlayActions.EXTRA_RECT_RIGHT, cropRect.right)
+                    putExtra(MrOverlayActions.EXTRA_RECT_BOTTOM, cropRect.bottom)
+                }
+            }
         }
     }
 
@@ -3252,6 +3309,7 @@ class MrKeyboardService :
             }
 
             is FrameCaptureResult.ProjectionRevoked -> {
+                SmartReplyScanFlashOverlay.stopWithFadeOut()
                 aiThinkingState.value = false
                 aiProofreadUiState.value = aiProofreadUiState.value.copy(
                     isScanningScreen = false,
@@ -3263,6 +3321,7 @@ class MrKeyboardService :
             }
 
             is FrameCaptureResult.Failed -> {
+                SmartReplyScanFlashOverlay.stopWithFadeOut()
                 aiThinkingState.value = false
                 aiProofreadUiState.value = aiProofreadUiState.value.copy(
                     isScanningScreen = false,
@@ -3312,20 +3371,24 @@ class MrKeyboardService :
                                 lastIncomingMessage = result.lastIncomingMessage,
                                 detectedLanguage = result.detectedLanguage,
                                 dialect = dialect,
-                                replies = result.replies
+                                replies = result.replies,
+                                conversationTranscript = result.conversationTranscript
                             )
                             activeSmartReplySession = newSession
                             lastSmartReplyDialect = dialect
+                            syncGeminiContextFromSession(newSession)
                             aiStatusClearJob?.cancel()
                             aiStatusMessageState.value = null
                             publishSmartRepliesToSuggestionStrip(result.replies)
+                            val shouldOpenGemini = smartReplyOpenGeminiWhenCaptured
+                            smartReplyOpenGeminiWhenCaptured = false
                             aiProofreadUiState.value = AiProofreadUiState(
                                 mode = AiOverlayMode.SMART_REPLY,
                                 isProofreading = false,
                                 isScanningScreen = false,
                                 hasActiveProofread = false,
                                 hasActiveSmartReply = true,
-                                showAlternativesWindow = openOverlayWhenDone,
+                                showAlternativesWindow = openOverlayWhenDone && !shouldOpenGemini,
                                 isLoadingAlternatives = false,
                                 selectedDialect = dialect,
                                 usedOfflinePack = false,
@@ -3336,9 +3399,13 @@ class MrKeyboardService :
                                 conversationSummary = result.conversationSummary,
                                 alternativesError = null
                             )
+                            if (shouldOpenGemini) {
+                                openGeminiChat()
+                            }
                         }
 
                         is AiSmartReplyResult.NoConversationFound -> {
+                            smartReplyOpenGeminiWhenCaptured = false
                             aiProofreadUiState.value = aiProofreadUiState.value.copy(
                                 isScanningScreen = false,
                                 isLoadingAlternatives = false,
@@ -3349,6 +3416,7 @@ class MrKeyboardService :
                         }
 
                         is AiSmartReplyResult.Error -> {
+                            smartReplyOpenGeminiWhenCaptured = false
                             aiProofreadUiState.value = aiProofreadUiState.value.copy(
                                 isScanningScreen = false,
                                 isLoadingAlternatives = false,
@@ -3365,6 +3433,7 @@ class MrKeyboardService :
                 Log.e("MrKeyboardService", "Unexpected error during AI smart reply scan", t)
                 withContext(Dispatchers.Main.immediate) {
                     aiThinkingState.value = false
+                    smartReplyOpenGeminiWhenCaptured = false
                     val msg = t.localizedMessage ?: "تعذّر تحليل المحادثة بالذكاء الاصطناعي."
                     aiProofreadUiState.value = aiProofreadUiState.value.copy(
                         isScanningScreen = false,
@@ -3374,6 +3443,8 @@ class MrKeyboardService :
                     )
                     showTemporaryAiStatus(msg)
                 }
+            } finally {
+                SmartReplyScanFlashOverlay.stopWithFadeOut()
             }
         }
     }
@@ -3412,7 +3483,8 @@ class MrKeyboardService :
                     detectedLanguage = session.detectedLanguage,
                     dialect = dialect,
                     keyboardLanguage = settingsSnap.activeLanguage,
-                    bypassCache = forceRefresh
+                    bypassCache = forceRefresh,
+                    conversationTranscript = session.conversationTranscript
                 )
                 withContext(Dispatchers.Main.immediate) {
                     aiThinkingState.value = false
@@ -3543,6 +3615,191 @@ class MrKeyboardService :
         }
         val labelSuffix = if (title.isNotBlank()) " ($title)" else ""
         showTemporaryAiStatus("✓ تم إدراج الرد$labelSuffix")
+    }
+
+    private fun syncGeminiContextFromSession(session: AiSmartReplySession) {
+        val context = GeminiChatScreenContext(
+            summary = session.conversationSummary,
+            lastIncomingMessage = session.lastIncomingMessage,
+            transcript = session.conversationTranscript
+        )
+        geminiChatEngine.clearConversation()
+        geminiChatUiState.value = geminiChatUiState.value.copy(
+            screenContext = context,
+            selectedDialect = session.dialect,
+            errorMessage = null
+        )
+    }
+
+    private fun openGeminiChat() {
+        val session = activeSmartReplySession
+        val dialect = lastSmartReplyDialect ?: resolvePreferredSmartReplyDialect(latestSettings)
+        val screenCtx = if (session != null) {
+            GeminiChatScreenContext(
+                summary = session.conversationSummary,
+                lastIncomingMessage = session.lastIncomingMessage,
+                transcript = session.conversationTranscript
+            )
+        } else {
+            geminiChatUiState.value.screenContext
+        }
+        aiProofreadUiState.value = aiProofreadUiState.value.copy(showAlternativesWindow = false)
+        geminiChatUiState.value = geminiChatUiState.value.copy(
+            isOpen = true,
+            screenContext = screenCtx,
+            selectedDialect = dialect,
+            errorMessage = null
+        )
+    }
+
+    private fun closeGeminiChat() {
+        geminiChatJob?.cancel()
+        geminiChatUiState.value = geminiChatUiState.value.copy(
+            isOpen = false,
+            isResponding = false
+        )
+    }
+
+    private fun toggleGeminiChatExpanded() {
+        geminiChatUiState.value = geminiChatUiState.value.copy(
+            isExpanded = !geminiChatUiState.value.isExpanded
+        )
+    }
+
+    private fun clearGeminiChat() {
+        geminiChatJob?.cancel()
+        geminiChatEngine.clearConversation()
+        geminiChatUiState.value = geminiChatUiState.value.copy(
+            messages = emptyList(),
+            isResponding = false,
+            errorMessage = null
+        )
+    }
+
+    private fun cycleGeminiChatDialect() {
+        val entries = com.example.data.preferences.AiProofreadDialect.entries
+        val currentIdx = entries.indexOf(geminiChatUiState.value.selectedDialect).coerceAtLeast(0)
+        val next = entries[(currentIdx + 1) % entries.size]
+        lastSmartReplyDialect = next
+        geminiChatUiState.value = geminiChatUiState.value.copy(selectedDialect = next)
+    }
+
+    private fun scanScreenIntoGeminiChat() {
+        startAiSmartReplyScreenScan(openOverlayWhenDone = false, openGeminiWhenDone = true)
+    }
+
+    private fun sendGeminiChatMessage(prompt: String) {
+        val cleanPrompt = prompt.trim()
+        if (cleanPrompt.isEmpty()) return
+        geminiChatJob?.cancel()
+
+        val userMsgId = geminiNextMessageId++
+        val assistantMsgId = geminiNextMessageId++
+        val currentState = geminiChatUiState.value
+        val dialect = currentState.selectedDialect
+        val language = latestSettings.activeLanguage
+        val screenContext = currentState.screenContext
+
+        val initialMessages = currentState.messages + listOf(
+            GeminiChatMessage(id = userMsgId, isUser = true, text = cleanPrompt),
+            GeminiChatMessage(id = assistantMsgId, isUser = false, text = "", isStreaming = true)
+        )
+        geminiChatUiState.value = currentState.copy(
+            isOpen = true,
+            messages = initialMessages,
+            isResponding = true,
+            errorMessage = null
+        )
+
+        geminiChatJob = serviceScope.launch(Dispatchers.IO) {
+            try {
+                val result = geminiChatEngine.sendMessageStream(
+                    userMessage = cleanPrompt,
+                    dialect = dialect,
+                    keyboardLanguage = language,
+                    screenContext = screenContext,
+                    onPartialText = { partial ->
+                        serviceScope.launch(Dispatchers.Main.immediate) {
+                            updateGeminiAssistantMessage(
+                                messageId = assistantMsgId,
+                                text = partial,
+                                isStreaming = true,
+                                isError = false
+                            )
+                        }
+                    }
+                )
+                withContext(Dispatchers.Main.immediate) {
+                    when (result) {
+                        is GeminiChatTurnResult.Success -> {
+                            updateGeminiAssistantMessage(
+                                messageId = assistantMsgId,
+                                text = result.replyText,
+                                isStreaming = false,
+                                isError = false
+                            )
+                            geminiChatUiState.value = geminiChatUiState.value.copy(
+                                isResponding = false,
+                                errorMessage = null
+                            )
+                        }
+                        is GeminiChatTurnResult.Error -> {
+                            updateGeminiAssistantMessage(
+                                messageId = assistantMsgId,
+                                text = result.message,
+                                isStreaming = false,
+                                isError = true
+                            )
+                            geminiChatUiState.value = geminiChatUiState.value.copy(
+                                isResponding = false,
+                                errorMessage = result.message
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e("MrKeyboardService", "Gemini chat error", t)
+                withContext(Dispatchers.Main.immediate) {
+                    val msg = t.localizedMessage ?: "تعذّر الحصول على رد من جيمناي."
+                    updateGeminiAssistantMessage(
+                        messageId = assistantMsgId,
+                        text = msg,
+                        isStreaming = false,
+                        isError = true
+                    )
+                    geminiChatUiState.value = geminiChatUiState.value.copy(
+                        isResponding = false,
+                        errorMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateGeminiAssistantMessage(
+        messageId: Long,
+        text: String,
+        isStreaming: Boolean,
+        isError: Boolean
+    ) {
+        val current = geminiChatUiState.value
+        val updatedList = current.messages.map { msg ->
+            if (msg.id == messageId) {
+                msg.copy(text = text, isStreaming = isStreaming, isError = isError)
+            } else {
+                msg
+            }
+        }
+        geminiChatUiState.value = current.copy(messages = updatedList)
+    }
+
+    private fun insertGeminiReplyToEditor(replyText: String) {
+        val clean = replyText.trim()
+        if (clean.isEmpty()) return
+        performFeedback(SoundKeyKind.NORMAL)
+        applySmartReplyTextToEditor(replyText = clean, title = "جيمناي", closeOverlay = false)
     }
 
     private fun captureCurrentPrimaryClip() {

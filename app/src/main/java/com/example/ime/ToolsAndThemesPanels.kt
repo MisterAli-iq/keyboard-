@@ -170,7 +170,8 @@ class KeyboardToolsActions(
     val onOpenSettings: () -> Unit,
     val onPickSuggestion: (SuggestionItem) -> Unit = {},
     val onRequestAiSuggestions: () -> Unit = {},
-    val onLongPressSuggestion: (SuggestionItem) -> Unit = {}
+    val onLongPressSuggestion: (SuggestionItem) -> Unit = {},
+    val onOpenGeminiChat: () -> Unit = {}
 )
 
 internal fun imeToolIcon(tool: ToolbarToolId, isVoiceListening: Boolean = false): ImageVector = when (tool) {
@@ -522,6 +523,37 @@ internal fun NumberRowInlineSuggestionsBar(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                }
+                item(key = "nr_gemini_chat_pill") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .padding(vertical = 2.dp, horizontal = 2.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF4285F4).copy(alpha = 0.22f),
+                                        Color(0xFF8B5CF6).copy(alpha = 0.22f)
+                                    )
+                                )
+                            )
+                            .border(0.9.dp, Color(0xFF4285F4).copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                            .clickable(onClick = actions.onOpenGeminiChat)
+                            .padding(horizontal = 8.dp)
+                            .testTag("btn_open_gemini_chat_strip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "✦ جيمناي",
+                            color = palette.keyTextColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = CairoFontFamily,
+                            maxLines = 1
+                        )
                     }
                 }
                 if (indexedSuggestions.isEmpty() && !isAiThinking && aiStatusMessage.isNullOrBlank()) {

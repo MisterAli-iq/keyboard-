@@ -140,6 +140,7 @@ import com.example.engine.AiProofreadAlternative
 import com.example.engine.AiProofreadUiState
 import com.example.engine.DateTimeQuickInserter
 import com.example.engine.FancyFontStyle
+import com.example.engine.GeminiChatUiState
 import com.example.engine.InkModelState
 import com.example.engine.InkPoint
 import com.example.engine.SuggestionItem
@@ -216,6 +217,14 @@ data class ImeActionCallbacks(
     val onRetryAiProofreadAlternatives: () -> Unit = {},
     val onRescanAiSmartReplyScreen: () -> Unit = {},
     val onDismissAiProofreadWindow: () -> Unit = {},
+    val onOpenGeminiChat: () -> Unit = {},
+    val onCloseGeminiChat: () -> Unit = {},
+    val onToggleGeminiChatExpanded: () -> Unit = {},
+    val onSendGeminiChatMessage: (String) -> Unit = {},
+    val onClearGeminiChat: () -> Unit = {},
+    val onCycleGeminiChatDialect: () -> Unit = {},
+    val onInsertGeminiReply: (String) -> Unit = {},
+    val onScanScreenIntoGeminiChat: () -> Unit = {},
     val onCopySuggestion: (String) -> Unit = {},
     val onDeleteSuggestion: (String) -> Unit = {},
     val onLearnWord: (String) -> Unit = {},
@@ -303,6 +312,7 @@ fun ImeKeyboardPanel(
     aiThinkingFlow: StateFlow<Boolean>? = null,
     aiStatusMessageFlow: StateFlow<String?>? = null,
     aiProofreadUiStateFlow: StateFlow<AiProofreadUiState>? = null,
+    geminiChatUiStateFlow: StateFlow<GeminiChatUiState>? = null,
     clipboardItemsFlow: Flow<List<ClipboardEntity>>? = null,
     deletedUndoCountFlow: StateFlow<Int>? = null
 ) {
@@ -441,7 +451,22 @@ fun ImeKeyboardPanel(
     }
     val locallyHiddenSuggestions = remember { mutableStateListOf<String>() }
 
-    val isLiveTranslationActive = isTranslateBarOpen && isLiveTranslateEnabled
+    val geminiChatState = geminiChatUiStateFlow?.collectAsState()?.value ?: GeminiChatUiState()
+    var geminiPromptDraft by remember(sessionResetToken) { mutableStateOf("") }
+    LaunchedEffect(geminiChatState.isOpen) {
+        if (geminiChatState.isOpen) {
+            isTranslateBarOpen = false
+            isLiveTranslateEnabled = false
+            isFancyFontBarOpen = false
+            isDateTimeBarOpen = false
+            overlayDrawingActive = false
+            panelMode = ImePanelMode.KEYS
+        } else {
+            geminiPromptDraft = ""
+        }
+    }
+    val isGeminiChatTypingActive = geminiChatState.isOpen && panelMode == ImePanelMode.KEYS
+    val isLiveTranslationActive = !isGeminiChatTypingActive && isTranslateBarOpen && isLiveTranslateEnabled
 
     // Unified Smart Swipe-Delete & Reverse-Restore state (supports normal IME, Live Translate, and Preview/Test mode).
     // Note: deletedUndoCountFlow is intentionally NOT collected at the root panel level so Backspace taps/repeats
@@ -1041,6 +1066,17 @@ fun ImeKeyboardPanel(
         val isCharMode = settings.swipeDeleteMode == SwipeDeleteMode.CHARACTERS
         when (action) {
             SmartDeleteAction.DeleteWord -> {
+                if (isGeminiChatTypingActive) {
+                    if (geminiPromptDraft.isNotEmpty()) {
+                        geminiPromptDraft = if (isCharMode) {
+                            TextDeletionHelper.dropLastGrapheme(geminiPromptDraft)
+                        } else {
+                            val len = TextDeletionHelper.trailingWordLength(geminiPromptDraft)
+                            geminiPromptDraft.dropLast(len)
+                        }
+                    }
+                    return
+                }
                 if (isLiveTranslationActive) {
                     if (liveTranslateSourceText.isNotEmpty()) {
                         prepareLiveTranslateDeleteIfNeeded()
@@ -1477,8 +1513,40 @@ fun ImeKeyboardPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                 ) {
+                    // Interactive Google Gemini Chatbot Drawer above the keyboard keys
+                    if (isGeminiChatTypingActive) {
+                        GeminiChatBar(
+                            state = geminiChatState,
+                            draftPrompt = geminiPromptDraft,
+                            language = settings.activeLanguage,
+                            palette = effectivePalette,
+                            onSendPrompt = { promptText ->
+                                geminiPromptDraft = ""
+                                callbacks.onSendGeminiChatMessage(promptText)
+                            },
+                            onClearDraft = { geminiPromptDraft = "" },
+                            onClearChat = {
+                                geminiPromptDraft = ""
+                                callbacks.onClearGeminiChat()
+                            },
+                            onCycleDialect = callbacks.onCycleGeminiChatDialect,
+                            onToggleExpanded = callbacks.onToggleGeminiChatExpanded,
+                            onScanScreenContext = callbacks.onScanScreenIntoGeminiChat,
+                            onInsertReply = { text ->
+                                callbacks.onInsertGeminiReply(text)
+                            },
+                            onCopyReply = { text ->
+                                callbacks.onCopySuggestion(text)
+                            },
+                            onClose = {
+                                geminiPromptDraft = ""
+                                callbacks.onCloseGeminiChat()
+                            }
+                        )
+                    }
+
                     // Compact Live Translation Header Bar with integrated source box
-                    if (isTranslateBarOpen && panelMode == ImePanelMode.KEYS) {
+                    if (!isGeminiChatTypingActive && isTranslateBarOpen && panelMode == ImePanelMode.KEYS) {
                         SimpleTranslationHeaderBar(
                             direction = translateDirection,
                             isLiveEnabled = isLiveTranslateEnabled,
@@ -1719,6 +1787,13 @@ fun ImeKeyboardPanel(
                             badgeLabel = item.badgeLabel
                         )
                     }
+                    toolsDispatchRef.onOpenGeminiChat = {
+                        forceToolsBar = false
+                        isTranslateBarOpen = false
+                        isLiveTranslateEnabled = false
+                        panelMode = ImePanelMode.KEYS
+                        callbacks.onOpenGeminiChat()
+                    }
                     val stableToolsActions = remember(toolsDispatchRef) {
                         KeyboardToolsActions(
                             onToggleNumberRowSuggestions = { toolsDispatchRef.onToggleNumberRowSuggestions() },
@@ -1728,7 +1803,8 @@ fun ImeKeyboardPanel(
                             onOpenSettings = { toolsDispatchRef.onOpenSettings() },
                             onPickSuggestion = { toolsDispatchRef.onPickSuggestion(it) },
                             onRequestAiSuggestions = { toolsDispatchRef.onRequestAiSuggestions() },
-                            onLongPressSuggestion = { toolsDispatchRef.onLongPressSuggestion(it) }
+                            onLongPressSuggestion = { toolsDispatchRef.onLongPressSuggestion(it) },
+                            onOpenGeminiChat = { toolsDispatchRef.onOpenGeminiChat() }
                         )
                     }
 
@@ -1982,7 +2058,9 @@ fun ImeKeyboardPanel(
                                         when (key.type) {
                                             KeyType.CHAR, KeyType.COMMA -> {
                                                 markLocalSmartDeletePendingFreshSession()
-                                                if (isLiveTranslationActive) {
+                                                if (isGeminiChatTypingActive) {
+                                                    geminiPromptDraft += key.output
+                                                } else if (isLiveTranslationActive) {
                                                     liveTranslateSourceText += key.output
                                                 } else {
                                                     callbacks.onKeyText(key.output)
@@ -2001,7 +2079,9 @@ fun ImeKeyboardPanel(
                                             KeyType.DELETE -> { /* handled via onPress + repeat loop */ }
                                             KeyType.SPACE -> {
                                                 markLocalSmartDeletePendingFreshSession()
-                                                if (isLiveTranslationActive) {
+                                                if (isGeminiChatTypingActive) {
+                                                    geminiPromptDraft += " "
+                                                } else if (isLiveTranslationActive) {
                                                     val lastTyped = liveTranslateSourceText
                                                         .trimEnd()
                                                         .substringAfterLast(' ')
@@ -2015,7 +2095,13 @@ fun ImeKeyboardPanel(
                                                 }
                                             }
                                             KeyType.ENTER -> {
-                                                if (isLiveTranslationActive && liveTranslateSourceText.isNotEmpty()) {
+                                                if (isGeminiChatTypingActive) {
+                                                    val promptToSend = geminiPromptDraft.trim()
+                                                    if (promptToSend.isNotEmpty() && !geminiChatState.isResponding) {
+                                                        geminiPromptDraft = ""
+                                                        callbacks.onSendGeminiChatMessage(promptToSend)
+                                                    }
+                                                } else if (isLiveTranslationActive && liveTranslateSourceText.isNotEmpty()) {
                                                     val pending = liveTranslateSourceText.trim()
                                                     val lastTyped = pending.substringAfterLast(' ').trim()
                                                     if (lastTyped.length >= 2) {
@@ -2085,7 +2171,11 @@ fun ImeKeyboardPanel(
                                     }
                                     gridActionHolder.onKeyTouchDown = callbacks.onKeyTouchDown
                                     gridActionHolder.onBackspace = { playSound ->
-                                        if (isLiveTranslationActive && liveTranslateSourceText.isNotEmpty()) {
+                                        if (isGeminiChatTypingActive) {
+                                            if (geminiPromptDraft.isNotEmpty()) {
+                                                geminiPromptDraft = TextDeletionHelper.dropLastGrapheme(geminiPromptDraft)
+                                            }
+                                        } else if (isLiveTranslationActive && liveTranslateSourceText.isNotEmpty()) {
                                             val nextText = TextDeletionHelper.dropLastGrapheme(liveTranslateSourceText)
                                             val removed = liveTranslateSourceText.substring(nextText.length)
                                             liveTranslateSourceText = nextText
@@ -2110,7 +2200,9 @@ fun ImeKeyboardPanel(
                                     gridActionHolder.onMoveCursor = callbacks.onMoveCursor
                                     gridActionHolder.onAltChar = { ch ->
                                         forceToolsBar = false
-                                        if (isLiveTranslationActive) {
+                                        if (isGeminiChatTypingActive) {
+                                            geminiPromptDraft += ch
+                                        } else if (isLiveTranslationActive) {
                                             liveTranslateSourceText += ch
                                         } else {
                                             callbacks.onKeyText(ch)
@@ -2621,6 +2713,7 @@ fun ImeKeyboardPanel(
                     onUndoToOriginal = callbacks.onAiProofreadTap,
                     onRetryAlternatives = callbacks.onRetryAiProofreadAlternatives,
                     onRescanScreen = callbacks.onRescanAiSmartReplyScreen,
+                    onOpenGeminiChat = callbacks.onOpenGeminiChat,
                     onDismiss = callbacks.onDismissAiProofreadWindow,
                     modifier = Modifier.matchParentSize()
                 )
@@ -5085,6 +5178,7 @@ private class ToolsDispatchHolder {
     var onPickSuggestion: (SuggestionItem) -> Unit = {}
     var onRequestAiSuggestions: () -> Unit = {}
     var onLongPressSuggestion: (SuggestionItem) -> Unit = {}
+    var onOpenGeminiChat: () -> Unit = {}
 }
 
 private class KeyButtonDispatchHolder {
@@ -6991,6 +7085,7 @@ private fun AiProofreadOverlayHost(
     onUndoToOriginal: () -> Unit,
     onRetryAlternatives: () -> Unit,
     onRescanScreen: () -> Unit,
+    onOpenGeminiChat: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -7005,6 +7100,7 @@ private fun AiProofreadOverlayHost(
             onUndoToOriginal = onUndoToOriginal,
             onRetryAlternatives = onRetryAlternatives,
             onRescanScreen = onRescanScreen,
+            onOpenGeminiChat = onOpenGeminiChat,
             onDismiss = onDismiss,
             modifier = modifier
         )
