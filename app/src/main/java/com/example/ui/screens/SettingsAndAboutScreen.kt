@@ -325,6 +325,11 @@ fun SettingsAndAboutScreen(
                 )
             }
 
+            // On-demand real-device readiness check (Accessibility / Local LLM / App Check)
+            item {
+                DeviceReadinessCard()
+            }
+
             // 1. Cloud Sync & Account (Optional)
             item {
                 val cloudSummary = if (userEmail.isBlank()) {
@@ -460,75 +465,7 @@ fun SettingsAndAboutScreen(
                 }
             }
 
-            // 2.5 Text Shortcuts (إعدادات الإختصارات)
-            item(key = "cat_shortcuts") {
-                val shortcutsSummary = if (settings.shortcutsEnabled) {
-                    "مفعّلة • ${settings.textShortcuts.size} اختصار محفوظ"
-                } else {
-                    "متوقفة • ${settings.textShortcuts.size} اختصار محفوظ"
-                }
-                CollapsibleSettingsCategory(
-                    title = "إعدادات الإختصارات",
-                    summary = shortcutsSummary,
-                    icon = AppIcons.AutoFixHigh,
-                    accentColor = ElectricSky,
-                    expanded = expandedCategoryName == SettingsCategoryKey.SHORTCUTS.name,
-                    onToggle = { toggleCategory(SettingsCategoryKey.SHORTCUTS) },
-                    testTag = "settings_cat_shortcuts"
-                ) {
-                    SettingsToggleRow(
-                        title = "تفعيل الإختصارات",
-                        subtitle = "استبدال الاختصارات السريعة بنصوصها الكاملة أثناء الكتابة",
-                        checked = settings.shortcutsEnabled,
-                        onCheckedChange = onShortcutsEnabledChange,
-                        switchTag = "switch_shortcuts_enabled"
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onNavigateToShortcuts)
-                            .testTag("btn_manage_shortcuts")
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "إدارة الإختصارات",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = "إضافة أو حذف إختصار (${settings.textShortcuts.size})",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "إدارة الإختصارات",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.rotate(90f)
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    SettingsToggleRow(
-                        title = "مفتاح المسافة او الإرسال لإدخال الإختصار تلقائياً",
-                        subtitle = "تحويل الاختصار تلقائياً فور الضغط على المسافة أو الإرسال",
-                        checked = settings.shortcutsAutoExpandOnSpaceOrEnter,
-                        onCheckedChange = onShortcutsAutoExpandChange,
-                        switchTag = "switch_shortcuts_auto_expand"
-                    )
-                }
-            }
+            // Shortcuts settings intentionally hidden from Settings (shortcuts engine & screen remain active).
 
             // 3. Language & Iraqi Dialect
             item {
@@ -575,83 +512,7 @@ fun SettingsAndAboutScreen(
                 }
             }
 
-            // 3. Appearance, Themes & Tools
-            item(key = "cat_appearance") {
-                val activePalette = remember(settings.keyboardThemeId) {
-                    KeyboardThemeStore.paletteFor(settings.keyboardThemeId)
-                }
-                CollapsibleSettingsCategory(
-                    title = "المظهر والثيمات والحجم",
-                    summary = buildString {
-                        append(settings.keyboardThemeId.labelAr)
-                        append(" • الارتفاع ")
-                        append(settings.keyboardHeightDp.roundToInt())
-                        append(" dp • ")
-                        append(settings.themeMode.labelAr)
-                        if (settings.dynamicColorEnabled) append(" • ألوان ديناميكية")
-                    },
-                    icon = AppIcons.Palette,
-                    accentColor = ChampagneGold,
-                    expanded = expandedCategoryName == SettingsCategoryKey.APPEARANCE.name,
-                    onToggle = { toggleCategory(SettingsCategoryKey.APPEARANCE) },
-                    testTag = "settings_cat_appearance"
-                ) {
-                    MiniKeyboardThemePreview(palette = activePalette)
-                    Button(
-                        onClick = onNavigateToThemeStore,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("btn_open_theme_store")
-                    ) {
-                        Icon(AppIcons.Palette, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("متجر الثيمات (${KeyboardThemeId.entries.size} ثيمات)")
-                    }
-                    Text(
-                        text = "يمكنك أيضاً تغيير الثيم سريعاً أو تعديل الحجم (بالسحب المطوّل أو بأزرار + و - درجة بدرجة) مباشرة من قائمة الأدوات عند الضغط المطوّل على زر MR.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    SettingsToggleRow(
-                        title = "الألوان الديناميكية (Material You)",
-                        subtitle = "تناسق تلقائي لألوان التطبيق والكيبورد مع خلفية جهازك (أندرويد 12+)",
-                        checked = settings.dynamicColorEnabled,
-                        onCheckedChange = onDynamicColorChange,
-                        switchTag = "switch_dynamic_color"
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Text(
-                        text = "مظهر التطبيق",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AppThemeMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = settings.themeMode == mode,
-                                onClick = { onThemeModeChange(mode) },
-                                label = { Text(mode.labelAr) }
-                            )
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onNavigateToCustomization, modifier = Modifier.weight(1f)) {
-                            Text("الحجم والخلفية", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(onClick = onNavigateToDictionaries, modifier = Modifier.weight(1f)) {
-                            Text("القواميس", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        OutlinedButton(onClick = onNavigateToClipboard, modifier = Modifier.weight(1f)) {
-                            Text("الحافظة", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
+            // Appearance & Theme section intentionally hidden from Settings (themes & Customize remain active).
 
             // 4. Sound & Vibration
             item {
@@ -709,53 +570,85 @@ fun SettingsAndAboutScreen(
                         onCheckedChange = onDistinctSpaceDeleteSoundChange
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Text("نوع الصوت:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SoundProfile.entries.forEach { profile ->
-                            val selected = settings.soundProfile == profile
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable {
-                                        onSoundProfileSelect(profile)
-                                        onPreviewSound(profile, SoundKeyKind.NORMAL)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) AppIcons.RadioButtonChecked else AppIcons.RadioButtonUnchecked,
-                                    contentDescription = null,
-                                    tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(profile.labelAr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        profile.descriptionAr,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onPreviewSound(profile, SoundKeyKind.NORMAL) },
-                                    modifier = Modifier.testTag("btn_preview_sound_${profile.code}")
+                    var showSoundProfiles by remember { mutableStateOf(false) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            .clickable { showSoundProfiles = !showSoundProfiles }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                            .testTag("btn_toggle_sound_profile_list"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "نوع الصوت",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = settings.soundProfile.labelAr,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = if (showSoundProfiles) "طوي قائمة نوع الصوت" else "توسيع قائمة نوع الصوت",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.rotate(if (showSoundProfiles) 180f else 0f)
+                        )
+                    }
+                    AnimatedVisibility(visible = showSoundProfiles) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SoundProfile.entries.forEach { profile ->
+                                val selected = settings.soundProfile == profile
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                            RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            onSoundProfileSelect(profile)
+                                            onPreviewSound(profile, SoundKeyKind.NORMAL)
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "معاينة صوت ${profile.labelAr}",
-                                        tint = MaterialTheme.colorScheme.primary
+                                        imageVector = if (selected) AppIcons.RadioButtonChecked else AppIcons.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(profile.labelAr, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            profile.descriptionAr,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onPreviewSound(profile, SoundKeyKind.NORMAL) },
+                                        modifier = Modifier.testTag("btn_preview_sound_${profile.code}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = "معاينة صوت ${profile.labelAr}",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -777,184 +670,7 @@ fun SettingsAndAboutScreen(
                 }
             }
 
-            // 4.5. Advanced Gestures, Fancy Fonts, Privacy & Keyboard Modes
-            item(key = "cat_gestures_modes") {
-                val activeCount = listOf(
-                    settings.oneHandedModeEnabled,
-                    settings.floatingKeyboardEnabled,
-                    settings.incognitoModeEnabled,
-                    settings.fancyFontStyle != FancyFontStyle.OFF
-                ).count { it }
-                val modeSummary = if (activeCount == 0) {
-                    "السحب للحذف مفعّل دائماً"
-                } else {
-                    "$activeCount ميزات مفعّلة • السحب للحذف دائم"
-                }
-                CollapsibleSettingsCategory(
-                    title = "الإيماءات وأوضاع الكيبورد",
-                    summary = modeSummary,
-                    icon = AppIcons.SwapHoriz,
-                    accentColor = ChampagneGold,
-                    expanded = expandedCategoryName == SettingsCategoryKey.GESTURES_MODES.name,
-                    onToggle = { toggleCategory(SettingsCategoryKey.GESTURES_MODES) },
-                    testTag = "settings_cat_gestures_modes"
-                ) {
-                    Text(
-                        text = "الإيماءات المتقدمة",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "طريقة الحذف بالسحب (ميزة السحب للحذف والاسترجاع مفعّلة دائماً — ويمكن تغيير الطريقة بالضغط المطوّل على «ظ»):",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SwipeDeleteMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = settings.swipeDeleteMode == mode,
-                                    onClick = { onSwipeDeleteModeChange(mode) },
-                                    label = { Text(mode.labelAr) },
-                                    modifier = Modifier.testTag("chip_swipe_delete_mode_${mode.code}")
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    SettingsToggleRow(
-                        title = "إظهار صف الأرقام وزر الأدوات (MR)",
-                        subtitle = "يحتوي على زر MR قبل الرقم 1: نقرة واحدة للتبديل بين الأرقام والاقتراحات بدون إطارات، وضغطة مطوّلة لفتح جميع الأدوات وتغيير الحجم والثيمات",
-                        checked = settings.showNumberRow,
-                        onCheckedChange = onShowNumberRowChange,
-                        switchTag = "switch_show_number_row"
-                    )
-                    SettingsToggleRow(
-                        title = "إظهار شريط الاقتراحات العلوي عند إخفاء صف الأرقام",
-                        subtitle = "يظهر تلقائياً عند إخفاء صف الأرقام، كما يمكن التحكم به بالضغط المطوّل على «؟123»",
-                        checked = settings.showTopBar,
-                        onCheckedChange = onShowTopBarChange,
-                        switchTag = "switch_show_top_bar"
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Text(
-                        text = "الزخرفة والخصوصية",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    SettingsToggleRow(
-                        title = "وضع الخصوصية المؤقت (Incognito)",
-                        subtitle = "إيقاف تعلّم الكلمات وحفظ الحافظة التلقائي مؤقتاً لحماية خصوصيتك",
-                        checked = settings.incognitoModeEnabled,
-                        onCheckedChange = onIncognitoModeChange,
-                        switchTag = "switch_incognito_mode"
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "نمط الزخرفة والخطوط الحية أثناء الكتابة:",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FancyFontStyle.entries.forEach { style ->
-                                FilterChip(
-                                    selected = settings.fancyFontStyle == style,
-                                    onClick = { onFancyFontStyleChange(style) },
-                                    label = {
-                                        Text(
-                                            if (style == FancyFontStyle.OFF) style.labelAr
-                                            else "${style.labelAr} (${style.previewSample})"
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("chip_fancy_font_${style.code}")
-                                )
-                            }
-                        }
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Text(
-                        text = "أوضاع الكيبورد",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    SettingsToggleRow(
-                        title = "وضع اليد الواحدة",
-                        subtitle = "تصغير عرض الكيبورد ومحاذاته لجهة اليمين أو اليسار لسهولة الكتابة بيد واحدة",
-                        checked = settings.oneHandedModeEnabled,
-                        onCheckedChange = onOneHandedModeChange,
-                        switchTag = "switch_one_handed_mode"
-                    )
-                    AnimatedVisibility(visible = settings.oneHandedModeEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "جهة وضع اليد الواحدة:",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OneHandedSide.entries.forEach { side ->
-                                    FilterChip(
-                                        selected = settings.oneHandedSide == side,
-                                        onClick = { onOneHandedSideChange(side) },
-                                        label = { Text(side.labelAr) },
-                                        modifier = Modifier.testTag("chip_one_handed_${side.code}")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    SettingsToggleRow(
-                        title = "الكيبورد العائم",
-                        subtitle = "تحويل الكيبورد إلى نافذة عائمة قابلة للسحب لأي مكان على الشاشة مع زر تثبيت فوري",
-                        checked = settings.floatingKeyboardEnabled,
-                        onCheckedChange = onFloatingKeyboardChange,
-                        switchTag = "switch_floating_keyboard"
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("settings_performance_mode_section"),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "تسريع الأداء والأجهزة الضعيفة",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = DevicePerformanceProfile.summaryBadgeAr(settings.performanceMode),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = settings.performanceMode.subtitleAr,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            PerformanceMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = settings.performanceMode == mode,
-                                    onClick = { onPerformanceModeChange(mode) },
-                                    label = { Text(mode.labelAr) },
-                                    modifier = Modifier.testTag("chip_performance_mode_${mode.code}")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            // Gestures & Keyboard Modes category intentionally hidden from Settings; Floating & One-Handed modes removed.
 
             // 5. Smart Predictions & Handwriting
             item {

@@ -197,6 +197,9 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
     @Volatile
     private var nativeLibLoadResult: Boolean? = null
 
+    @Volatile
+    private var lastLoadErrorAr: String? = null
+
     private val nativeLibLock = Any()
 
     private fun prefs(): SharedPreferences? = runCatching {
@@ -612,10 +615,11 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
             )
             return@withLock try {
                 if (!ensureNativeLibraryLoaded()) {
+                    val err = lastLoadErrorAr ?: "تعذّر تحميل محرك الذكاء المحلي (المكتبة الأصلية غير متاحة على هذا الجهاز)."
                     _status.value = _status.value.copy(
                         isInitializing = false,
                         isLoaded = false,
-                        errorMessage = "تعذّر تحميل محرك الذكاء المحلي (المكتبة الأصلية غير متاحة على هذا الجهاز)."
+                        errorMessage = err
                     )
                     return@withLock null
                 }
@@ -631,6 +635,7 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
                 }
                 activeEngine = engine
                 activeEngineVariant = targetVariant
+                lastLoadErrorAr = null
                 _status.value = _status.value.copy(
                     isInitializing = false,
                     isLoaded = true,
@@ -640,15 +645,24 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
                 engine
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to initialize LiteRT-LM engine", t)
+                val msg = "تعذّر تشغيل النموذج المحلي على هذا الجهاز: ${t.localizedMessage ?: "الذاكرة غير كافية"}"
+                lastLoadErrorAr = msg
                 _status.value = _status.value.copy(
                     isInitializing = false,
                     isLoaded = false,
-                    errorMessage = "تعذّر تشغيل النموذج المحلي على هذا الجهاز: ${t.localizedMessage ?: "الذاكرة غير كافية"}"
+                    errorMessage = msg
                 )
                 null
             }
         }
     }
+
+    /**
+     * Checks whether LiteRT-LM native libraries are loadable on this device's CPU ABI.
+     */
+    fun checkNativeLibraryAvailable(): Boolean = ensureNativeLibraryLoaded()
+
+    fun getLastLoadErrorAr(): String? = lastLoadErrorAr
 
     /**
      * Pre-loads `LiteRt` and `litertlm_jni` via [System.loadLibrary] BEFORE touching any
@@ -667,6 +681,7 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
                 true
             } catch (t: Throwable) {
                 Log.w(TAG, "Failed to load native library litertlm_jni", t)
+                lastLoadErrorAr = "تعذّر تحميل محرك الذكاء المحلي على هذا المعالج (${Build.SUPPORTED_ABIS.firstOrNull() ?: "غير معروف"})."
                 false
             }
             nativeLibLoadResult = loaded
@@ -685,16 +700,27 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
         }
     }
 
-    @Suppress("DEPRECATION")
-    suspend fun generateText(
+    suspend fun generateTextWithResult(
         prompt: String,
         systemInstruction: String = "",
         temperature: Double = 0.55,
         maxOutputTokens: Int = 512,
         timeoutMs: Long = DEFAULT_TIMEOUT_MS,
         preferFast: Boolean = false
-    ): String? = withContext(Dispatchers.Default) {
-        val engine = ensureEngineLoaded(preferFast = preferFast) ?: return@withContext null
+    ): Result<String> = withContext(Dispatchers.Default) {
+        if (!isDeviceSupported64Bit()) {
+            return@withContext Result.failure(IllegalStateException("معالج الهاتف 32-بت ولا يدعم المحرك المحلي."))
+        }
+        if (!isEnabled()) {
+            return@withContext Result.failure(IllegalStateException("النموذج المحلي موقوف حالياً من الإعدادات."))
+        }
+        if (installedVariants().isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("لم يتم تحميل نموذج الذكاء المحلي بعد من الإعدادات."))
+        }
+        val engine = ensureEngineLoaded(preferFast = preferFast)
+            ?: return@withContext Result.failure(
+                IllegalStateException(lastLoadErrorAr ?: "تعذّر تجهيز محرك الذكاء المحلي على الهاتف.")
+            )
         return@withContext try {
             withTimeout(timeoutMs) {
                 val convConfig = ConversationConfig(
@@ -715,18 +741,44 @@ class LocalLlmModelManager private constructor(private val appContext: Context) 
                             buffer.append(piece)
                         }
                     }
-                    stripReasoningTags(buffer.toString()).trim().ifBlank { null }
+                    val cleaned = stripReasoningTags(buffer.toString()).trim()
+                    if (cleaned.isNotEmpty()) {
+                        Result.success(cleaned)
+                    } else {
+                        Result.failure(IllegalStateException("أعاد النموذج المحلي استجابة فارغة."))
+                    }
                 }
             }
         } catch (ce: CancellationException) {
-            throw ce
+            if (ce is kotlinx.coroutines.TimeoutCancellationException) {
+                Result.failure(IllegalStateException("انتهت مهلة التوليد المحلي (${timeoutMs / 1000} ث) — جرّب النسخة الأخف (0.6B)."))
+            } else {
+                throw ce
+            }
         } catch (t: Throwable) {
             Log.w(TAG, "Local LLM generation failed", t)
-            null
+            Result.failure(IllegalStateException("تعذّر التوليد المحلي: ${t.localizedMessage ?: "الذاكرة غير كافية"}"))
         } finally {
             scheduleIdleUnload()
         }
     }
+
+    @Suppress("DEPRECATION")
+    suspend fun generateText(
+        prompt: String,
+        systemInstruction: String = "",
+        temperature: Double = 0.55,
+        maxOutputTokens: Int = 512,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        preferFast: Boolean = false
+    ): String? = generateTextWithResult(
+        prompt = prompt,
+        systemInstruction = systemInstruction,
+        temperature = temperature,
+        maxOutputTokens = maxOutputTokens,
+        timeoutMs = timeoutMs,
+        preferFast = preferFast
+    ).getOrNull()
 
     @Suppress("DEPRECATION")
     suspend fun generateChatStream(

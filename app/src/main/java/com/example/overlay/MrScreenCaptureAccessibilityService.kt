@@ -35,8 +35,9 @@ import java.util.concurrent.Executor
  *   screen locks (Android 15+), or reboots.
  * - Enabling this AccessibilityService ONCE lets Android permanently remember the permission
  *   forever so the floating Mr translator NEVER asks for screen recording permission again.
- * - Privacy guarantees: `canRetrieveWindowContent="false"`, `onAccessibilityEvent` is a complete
- *   no-op, and screenshots are taken ONLY on explicit user interaction with the floating lens.
+ * - Privacy guarantees: `onAccessibilityEvent` is a complete no-op; window text and screenshots
+ *   are read strictly ON-DEMAND only when the user taps the floating lens or long-presses Ai,
+ *   skipping password fields and editable input boxes.
  */
 class MrScreenCaptureAccessibilityService : AccessibilityService() {
 
@@ -331,6 +332,16 @@ class MrScreenCaptureAccessibilityService : AccessibilityService() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         }
+
+        /**
+         * Opens Android App Info so sideloaded APK users on Android 13-16 can tap the menu and
+         * enable "Allow restricted settings" before toggling the AccessibilityService on.
+         */
+        fun buildOpenAppInfoIntent(context: Context): Intent =
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = android.net.Uri.fromParts("package", context.packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
 
         /**
          * Reads the currently visible chat text lines on-demand via Accessibility window nodes

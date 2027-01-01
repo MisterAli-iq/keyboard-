@@ -17,9 +17,9 @@ import org.robolectric.annotation.Config
 class LazyViewportLoadingTest {
 
     @Test
-    fun `app version is bumped to 8 and 1_7`() {
-        assertEquals(8, BuildConfig.VERSION_CODE)
-        assertEquals("1.7", BuildConfig.VERSION_NAME)
+    fun `app version is bumped to 9 and 1_8`() {
+        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("1.8", BuildConfig.VERSION_NAME)
     }
 
     @Test

@@ -2720,49 +2720,11 @@ fun ImeKeyboardPanel(
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        when {
-            settings.floatingKeyboardEnabled -> {
-                FloatingKeyboardStage(
-                    modifier = modifier,
-                    isPreviewMode = isPreviewMode,
-                    palette = effectivePalette,
-                    savedOffsetXFraction = settings.floatingOffsetXFraction,
-                    savedOffsetYDp = settings.floatingOffsetYDp,
-                    onPersistOffset = callbacks.onSetFloatingOffset,
-                    onExitFloating = { callbacks.onSetFloatingMode(false) },
-                    onSwitchToOneHanded = { callbacks.onSetOneHandedMode(true) },
-                    keyboardContent = { keyboardSurfaceContent(Modifier.fillMaxWidth()) }
-                )
-            }
-            settings.oneHandedModeEnabled -> {
-                OneHandedKeyboardStage(
-                    modifier = modifier,
-                    isPreviewMode = isPreviewMode,
-                    side = settings.oneHandedSide,
-                    dockHeightDp = totalPanelHeight,
-                    outerBackground = if (panelMode == ImePanelMode.EMOJI) Color.White else effectivePalette.backgroundColor,
-                    palette = effectivePalette,
-                    onFlipSide = {
-                        val nextSide = if (settings.oneHandedSide == OneHandedSide.RIGHT) {
-                            OneHandedSide.LEFT
-                        } else {
-                            OneHandedSide.RIGHT
-                        }
-                        callbacks.onSetOneHandedSide(nextSide)
-                    },
-                    onExpandFullWidth = { callbacks.onSetOneHandedMode(false) },
-                    onSwitchToFloating = { callbacks.onSetFloatingMode(true) },
-                    keyboardContent = { keyboardSurfaceContent(Modifier.fillMaxWidth()) }
-                )
-            }
-            else -> {
-                val dockedModifier = modifier
-                    .fillMaxWidth()
-                    .background(if (panelMode == ImePanelMode.EMOJI) Color.White else effectivePalette.backgroundColor)
-                    .let { if (!isPreviewMode) it.navigationBarsPadding().padding(bottom = 16.dp) else it }
-                keyboardSurfaceContent(dockedModifier)
-            }
-        }
+        val dockedModifier = modifier
+            .fillMaxWidth()
+            .background(if (panelMode == ImePanelMode.EMOJI) Color.White else effectivePalette.backgroundColor)
+            .let { if (!isPreviewMode) it.navigationBarsPadding().padding(bottom = 16.dp) else it }
+        keyboardSurfaceContent(dockedModifier)
     }
 }
 
@@ -4143,22 +4105,7 @@ private fun TopUtilityToolbar(
                     }
 
                     ToolbarToolId.ONE_HANDED -> {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 40.dp, height = 34.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isOneHandedActive) palette.accentColor.copy(alpha = 0.22f) else Color.Transparent)
-                                .clickable { onToggleOneHanded() }
-                                .testTag("toolbar_one_handed"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.AspectRatio,
-                                contentDescription = "وضع اليد الواحدة",
-                                tint = if (isOneHandedActive) palette.accentColor else palette.hintTextColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                        // One-handed mode removed.
                     }
 
                     ToolbarToolId.MR_NOTIFICATION -> {

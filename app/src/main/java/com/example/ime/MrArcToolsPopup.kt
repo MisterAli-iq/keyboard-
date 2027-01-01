@@ -141,7 +141,7 @@ object MrArcToolsMetrics {
         val base = toolbarOrder.distinct()
         val missing = ToolbarToolId.entries.filter { it !in base }
         val eligible = (base + missing).filter {
-            it != ToolbarToolId.RESIZE && it != ToolbarToolId.FORMAT
+            it != ToolbarToolId.RESIZE && it != ToolbarToolId.FORMAT && it != ToolbarToolId.ONE_HANDED
         }
         return eligible.map { MrArcNode.Tool(it) } + MrArcNode.CustomizeMrRow
     }

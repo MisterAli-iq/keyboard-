@@ -611,9 +611,9 @@ class KeyboardPreferences(private val context: Context) {
             swipeDeleteMode = SwipeDeleteMode.fromCode(prefs[Keys.SWIPE_DELETE_MODE]),
             showNumberRow = prefs[Keys.SHOW_NUMBER_ROW] ?: true,
             showTopBar = prefs[Keys.SHOW_TOP_BAR] ?: true,
-            oneHandedModeEnabled = prefs[Keys.ONE_HANDED_MODE_ENABLED] ?: false,
+            oneHandedModeEnabled = false,
             oneHandedSide = OneHandedSide.fromCode(prefs[Keys.ONE_HANDED_SIDE]),
-            floatingKeyboardEnabled = prefs[Keys.FLOATING_KEYBOARD_ENABLED] ?: false,
+            floatingKeyboardEnabled = false,
             floatingOffsetXFraction = (prefs[Keys.FLOATING_OFFSET_X_FRACTION] ?: 0.5f).coerceIn(0f, 1f),
             floatingOffsetYDp = (prefs[Keys.FLOATING_OFFSET_Y_DP] ?: 0f).coerceIn(0f, 120f),
             fancyFontStyle = FancyFontStyle.fromCode(prefs[Keys.FANCY_FONT_STYLE]),
@@ -841,10 +841,7 @@ class KeyboardPreferences(private val context: Context) {
 
     suspend fun setOneHandedModeEnabled(enabled: Boolean) {
         context.keyboardDataStore.edit {
-            it[Keys.ONE_HANDED_MODE_ENABLED] = enabled
-            if (enabled) {
-                it[Keys.FLOATING_KEYBOARD_ENABLED] = false
-            }
+            it[Keys.ONE_HANDED_MODE_ENABLED] = false
         }
     }
 
@@ -854,10 +851,7 @@ class KeyboardPreferences(private val context: Context) {
 
     suspend fun setFloatingKeyboardEnabled(enabled: Boolean) {
         context.keyboardDataStore.edit {
-            it[Keys.FLOATING_KEYBOARD_ENABLED] = enabled
-            if (enabled) {
-                it[Keys.ONE_HANDED_MODE_ENABLED] = false
-            }
+            it[Keys.FLOATING_KEYBOARD_ENABLED] = false
         }
     }
 
@@ -1101,9 +1095,9 @@ class KeyboardPreferences(private val context: Context) {
             it[Keys.SWIPE_DELETE_MODE] = cloud.swipeDeleteMode.code
             it[Keys.SHOW_NUMBER_ROW] = cloud.showNumberRow
             it[Keys.SHOW_TOP_BAR] = cloud.showTopBar
-            it[Keys.ONE_HANDED_MODE_ENABLED] = cloud.oneHandedModeEnabled
+            it[Keys.ONE_HANDED_MODE_ENABLED] = false
             it[Keys.ONE_HANDED_SIDE] = cloud.oneHandedSide.code
-            it[Keys.FLOATING_KEYBOARD_ENABLED] = cloud.floatingKeyboardEnabled
+            it[Keys.FLOATING_KEYBOARD_ENABLED] = false
             it[Keys.FLOATING_OFFSET_X_FRACTION] = cloud.floatingOffsetXFraction.coerceIn(0f, 1f)
             it[Keys.FLOATING_OFFSET_Y_DP] = cloud.floatingOffsetYDp.coerceIn(0f, 120f)
             it[Keys.FANCY_FONT_STYLE] = cloud.fancyFontStyle.code

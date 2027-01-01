@@ -42,7 +42,9 @@ data class AiSmartReplySession(
     val dialect: AiProofreadDialect,
     val replies: List<AiProofreadAlternative>,
     val appliedReplyText: String = "",
-    val conversationTranscript: String = ""
+    val conversationTranscript: String = "",
+    val usedOfflinePack: Boolean = false,
+    val tier: AiProofreadTier = AiProofreadTier.CLOUD
 )
 
 sealed interface AiSmartReplyResult {
@@ -51,7 +53,9 @@ sealed interface AiSmartReplyResult {
         val lastIncomingMessage: String,
         val detectedLanguage: String,
         val replies: List<AiProofreadAlternative>,
-        val conversationTranscript: String = ""
+        val conversationTranscript: String = "",
+        val usedOfflinePack: Boolean = false,
+        val tier: AiProofreadTier = AiProofreadTier.CLOUD
     ) : AiSmartReplyResult
 
     data object NoConversationFound : AiSmartReplyResult
@@ -270,20 +274,26 @@ class AiSmartReplyEngine internal constructor(
         }
 
         // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        var localFailureReason: String? = null
         if (visionRunner == null && textRunner == null) {
             val mode = resolveLocalLlm()?.getExecutionMode()
                 ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
-            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST && cleanVisibleText.isNotBlank()) {
-                val localResult = tryLocalLlmScreenReply(
-                    visibleScreenText = cleanVisibleText,
-                    dialect = dialect,
-                    keyboardLanguage = keyboardLanguage
-                )
-                if (localResult != null) return localResult
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST) {
+                if (cleanVisibleText.isNotBlank()) {
+                    val (localResult, failReason) = tryLocalLlmScreenReply(
+                        visibleScreenText = cleanVisibleText,
+                        dialect = dialect,
+                        keyboardLanguage = keyboardLanguage
+                    )
+                    if (localResult != null) return localResult
+                    localFailureReason = failReason
+                } else {
+                    localFailureReason = "لم يُقرأ نص من الشاشة — فعّل خدمة قراءة الشاشة (إمكانية الوصول) للعمل محلياً بدون نت."
+                }
             }
             if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
                 return AiSmartReplyResult.Error(
-                    "الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات وفعّل قراءة نص الشاشة للرد بدون نت."
+                    localFailureReason ?: "الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي وفعّل خدمة قراءة الشاشة للرد بدون نت."
                 )
             }
         }
@@ -323,7 +333,7 @@ class AiSmartReplyEngine internal constructor(
             } catch (stopped: ResponseStoppedException) {
                 if (visionRunner != null || textRunner != null) throw stopped
                 Log.w(TAG, "Structured vision JSON stopped early; trying schema-free plain-text Gemini fallback.", stopped)
-                return runPlainTextScreenFallback(
+                return runPlainTextScreenFallbackSafely(
                     scaledBitmap = scaledBitmap,
                     dialect = dialect,
                     keyboardLanguage = keyboardLanguage,
@@ -333,7 +343,7 @@ class AiSmartReplyEngine internal constructor(
 
             if (rawJson.isBlank()) {
                 if (visionRunner == null && textRunner == null) {
-                    return runPlainTextScreenFallback(
+                    return runPlainTextScreenFallbackSafely(
                         scaledBitmap = scaledBitmap,
                         dialect = dialect,
                         keyboardLanguage = keyboardLanguage,
@@ -346,7 +356,7 @@ class AiSmartReplyEngine internal constructor(
             val parsed = parseScreenReplyJson(rawJson)
             if (parsed is AiSmartReplyResult.Error && visionRunner == null && textRunner == null) {
                 Log.w(TAG, "Structured JSON parsing failed; retrying with schema-free plain-text Gemini fallback.")
-                runPlainTextScreenFallback(
+                runPlainTextScreenFallbackSafely(
                     scaledBitmap = scaledBitmap,
                     dialect = dialect,
                     keyboardLanguage = keyboardLanguage,
@@ -357,6 +367,14 @@ class AiSmartReplyEngine internal constructor(
             }
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
+            if (visionRunner == null && textRunner == null && cleanVisibleText.isNotBlank()) {
+                val (localResult, _) = tryLocalLlmScreenReply(
+                    visibleScreenText = cleanVisibleText,
+                    dialect = dialect,
+                    keyboardLanguage = keyboardLanguage
+                )
+                if (localResult != null) return localResult
+            }
             Log.w(TAG, "Smart reply vision request timed out", e)
             AiSmartReplyResult.Error("انتهت مهلة تحليل المحادثة، تحقق من سرعة الإنترنت وحاول مجدداً.", isTimeout = true)
         } catch (e: CancellationException) {
@@ -366,7 +384,7 @@ class AiSmartReplyEngine internal constructor(
                 throw CancellationException("Smart reply screen analysis cancelled", t)
             }
             if (visionRunner == null && textRunner == null && cleanVisibleText.isNotBlank()) {
-                val localResult = tryLocalLlmScreenReply(
+                val (localResult, _) = tryLocalLlmScreenReply(
                     visibleScreenText = cleanVisibleText,
                     dialect = dialect,
                     keyboardLanguage = keyboardLanguage
@@ -374,11 +392,44 @@ class AiSmartReplyEngine internal constructor(
                 if (localResult != null) return localResult
             }
             Log.e(TAG, "Smart reply vision analysis failed", t)
-            AiSmartReplyResult.Error(friendlyErrorMessage(t, "تعذّر فهم المحادثة واقتراح الردود."))
+            val diag = friendlyErrorMessage(t, "تعذّر فهم المحادثة واقتراح الردود.")
+            val combined = if (!localFailureReason.isNullOrBlank() && cleanVisibleText.isBlank()) {
+                "$diag\n($localFailureReason)"
+            } else {
+                diag
+            }
+            AiSmartReplyResult.Error(combined)
         } finally {
             if (shouldRecycleScaled && scaledBitmap != null) {
                 runCatching { scaledBitmap.recycle() }
             }
+        }
+    }
+
+    private suspend fun runPlainTextScreenFallbackSafely(
+        scaledBitmap: Bitmap?,
+        dialect: AiProofreadDialect,
+        keyboardLanguage: KeyboardLanguage,
+        visibleScreenText: String
+    ): AiSmartReplyResult {
+        return try {
+            runPlainTextScreenFallback(scaledBitmap, dialect, keyboardLanguage, visibleScreenText)
+        } catch (ce: CancellationException) {
+            if (ce is TimeoutCancellationException && currentCoroutineContext().isActive) {
+                if (visibleScreenText.isNotBlank()) {
+                    val (localResult, _) = tryLocalLlmScreenReply(visibleScreenText, dialect, keyboardLanguage)
+                    if (localResult != null) return localResult
+                }
+                AiSmartReplyResult.Error("انتهت مهلة تحليل المحادثة، تحقق من الإنترنت أو فعّل الوضع المحلي.", isTimeout = true)
+            } else {
+                throw ce
+            }
+        } catch (t: Throwable) {
+            if (visibleScreenText.isNotBlank()) {
+                val (localResult, _) = tryLocalLlmScreenReply(visibleScreenText, dialect, keyboardLanguage)
+                if (localResult != null) return localResult
+            }
+            AiSmartReplyResult.Error(friendlyErrorMessage(t, "تعذّر فهم المحادثة واقتراح الردود."))
         }
     }
 
@@ -450,38 +501,47 @@ class AiSmartReplyEngine internal constructor(
         )
 
         // Honor 3-way AI execution mode (LOCAL_ONLY / AUTO_LOCAL_FIRST / CLOUD_FIRST)
+        var localDialectError: String? = null
         if (textRunner == null) {
             val localLlm = resolveLocalLlm()
             val mode = localLlm?.getExecutionMode() ?: com.example.data.preferences.AiExecutionMode.AUTO_LOCAL_FIRST
-            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST && localLlm != null && localLlm.isReadyToRun()) {
-                val localRaw = runCatching {
-                    localLlm.generateText(
-                        prompt = prompt + "\nأعد 4 ردود فقط، كل رد في سطر مستقل بدون ترقيم أو مقدمات.",
-                        systemInstruction = systemPromptText,
+            if (mode != com.example.data.preferences.AiExecutionMode.CLOUD_FIRST) {
+                if (localLlm != null) {
+                    val localPrompt = buildCompactLocalDialectPrompt(
+                        lastIncoming = incomingClean.ifBlank { summaryClean },
+                        dialect = dialect
+                    )
+                    val localRes = localLlm.generateTextWithResult(
+                        prompt = localPrompt,
+                        systemInstruction = "أنت مساعد ردود عربية قصير ومباشر.",
                         temperature = 0.65,
-                        maxOutputTokens = 384,
+                        maxOutputTokens = 256,
                         preferFast = false
                     )
-                }.getOrNull()
-                if (!localRaw.isNullOrBlank()) {
-                    val lines = localRaw.lines()
-                        .map { it.trim().replace(Regex("^[-•*\\d.)]+\\s*"), "").removeSurrounding("\"").trim() }
-                        .filter { it.length in 2..160 }
-                        .distinct()
-                        .take(6)
-                    if (lines.isNotEmpty()) {
-                        return AiAlternativesResult.Success(
-                            alternatives = lines.mapIndexed { idx, txt ->
-                                AiProofreadAlternative(title = "رد محلي ${idx + 1}", text = txt)
-                            },
-                            usedOfflinePack = true,
-                            tier = AiProofreadTier.ON_DEVICE_LLM
-                        )
+                    val localRaw = localRes.getOrNull()
+                    if (!localRaw.isNullOrBlank()) {
+                        val lines = parseFlexibleReplyLines(localRaw)
+                        if (lines.isNotEmpty()) {
+                            return AiAlternativesResult.Success(
+                                alternatives = lines.mapIndexed { idx, txt ->
+                                    AiProofreadAlternative(title = "رد محلي ${idx + 1}", text = txt)
+                                },
+                                usedOfflinePack = true,
+                                tier = AiProofreadTier.ON_DEVICE_LLM
+                            )
+                        }
+                        localDialectError = "لم يلتزم النموذج المحلي بصيغة الردود؛ أعد المحاولة أو استخدم النسخة الكاملة."
+                    } else {
+                        localDialectError = localRes.exceptionOrNull()?.message
                     }
+                } else {
+                    localDialectError = "محرك الذكاء المحلي غير متاح حالياً."
                 }
             }
             if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
-                return AiAlternativesResult.Error("الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات لتوليد الردود بدون نت.")
+                return AiAlternativesResult.Error(
+                    localDialectError ?: "الوضع المحلي فقط مفعّل: نزّل نموذج الذكاء المحلي من الإعدادات لتوليد الردود بدون نت."
+                )
             }
         }
 
@@ -527,22 +587,21 @@ class AiSmartReplyEngine internal constructor(
                 throw CancellationException("Smart reply dialect regeneration cancelled", t)
             }
             if (textRunner == null) {
-                val localLlm = LocalLlmModelManager.loadedOrNull()
+                val localLlm = resolveLocalLlm()
                 if (localLlm != null && localLlm.isReadyToRun()) {
-                    val localRaw = runCatching {
-                        localLlm.generateText(
-                            prompt = prompt + "\nأعد 4 ردود فقط، كل رد في سطر مستقل بدون ترقيم أو مقدمات.",
-                            systemInstruction = systemPromptText,
-                            temperature = 0.65,
-                            maxOutputTokens = 384
-                        )
-                    }.getOrNull()
+                    val localPrompt = buildCompactLocalDialectPrompt(
+                        lastIncoming = incomingClean.ifBlank { summaryClean },
+                        dialect = dialect
+                    )
+                    val localRaw = localLlm.generateTextWithResult(
+                        prompt = localPrompt,
+                        systemInstruction = "أنت مساعد ردود عربية قصير ومباشر.",
+                        temperature = 0.65,
+                        maxOutputTokens = 256,
+                        preferFast = false
+                    ).getOrNull()
                     if (!localRaw.isNullOrBlank()) {
-                        val lines = localRaw.lines()
-                            .map { it.trim().replace(Regex("^[-•*\\d.)]+\\s*"), "").removeSurrounding("\"").trim() }
-                            .filter { it.length in 2..160 }
-                            .distinct()
-                            .take(6)
+                        val lines = parseFlexibleReplyLines(localRaw)
                         if (lines.isNotEmpty()) {
                             return AiAlternativesResult.Success(
                                 alternatives = lines.mapIndexed { idx, txt ->
@@ -567,26 +626,53 @@ class AiSmartReplyEngine internal constructor(
         visibleScreenText: String,
         dialect: AiProofreadDialect,
         keyboardLanguage: KeyboardLanguage
-    ): AiSmartReplyResult.Success? {
-        val localLlm = resolveLocalLlm() ?: return null
-        if (!localLlm.isReadyToRun()) return null
-        val prompt = buildPlainTextScreenFallbackPrompt(
-            dialect = dialect,
-            keyboardLanguage = keyboardLanguage,
+    ): Pair<AiSmartReplyResult.Success?, String?> {
+        val localLlm = resolveLocalLlm()
+            ?: return null to "محرك الذكاء المحلي غير متاح حالياً."
+        val compactPrompt = buildCompactLocalScreenReplyPrompt(
             visibleScreenText = visibleScreenText,
-            hasScreenshotImage = false
+            dialect = dialect,
+            keyboardLanguage = keyboardLanguage
         )
-        val raw = runCatching {
-            localLlm.generateText(
-                prompt = prompt,
-                systemInstruction = systemPromptText,
-                temperature = 0.55,
-                maxOutputTokens = 512,
-                preferFast = false
-            )
-        }.getOrNull() ?: return null
+        val result = localLlm.generateTextWithResult(
+            prompt = compactPrompt,
+            systemInstruction = "أنت مساعد ردود ذكي ومختصر. أجب بـ 4 ردود جاهزة للإرسال فقط، كل رد في سطر.",
+            temperature = 0.55,
+            maxOutputTokens = 280,
+            preferFast = false
+        )
+        val raw = result.getOrNull()
+            ?: return null to (result.exceptionOrNull()?.message ?: "تعذّر تشغيل النموذج المحلي على هذا الهاتف.")
         val parsed = parsePlainTextRepliesFallback(raw, visibleScreenText)
-        return parsed as? AiSmartReplyResult.Success
+        return when (parsed) {
+            is AiSmartReplyResult.Success -> parsed.copy(
+                usedOfflinePack = true,
+                tier = AiProofreadTier.ON_DEVICE_LLM
+            ) to null
+            else -> {
+                val flex = parseFlexibleReplyLines(raw)
+                if (flex.isNotEmpty()) {
+                    val lastLine = visibleScreenText.lineSequence().lastOrNull { it.isNotBlank() }?.take(100).orEmpty()
+                    val defaultTitles = listOf("طبيعي", "ودود", "مختصر", "مؤدب", "متفاعل")
+                    AiSmartReplyResult.Success(
+                        conversationSummary = lastLine.ifBlank { "ردود محلية سريعة" },
+                        lastIncomingMessage = lastLine,
+                        detectedLanguage = "ar",
+                        replies = flex.take(5).mapIndexed { idx, txt ->
+                            AiProofreadAlternative(
+                                title = defaultTitles.getOrElse(idx) { "رد ${idx + 1}" },
+                                text = txt
+                            )
+                        },
+                        conversationTranscript = visibleScreenText.trim(),
+                        usedOfflinePack = true,
+                        tier = AiProofreadTier.ON_DEVICE_LLM
+                    ) to null
+                } else {
+                    null to "أعاد النموذج المحلي نصاً غير واضح، اضغط «↻ تحسين» أو جرّب النسخة الكاملة (1.5B)."
+                }
+            }
+        }
     }
 
     private suspend fun streamModelText(model: GenerativeModel, input: com.google.firebase.ai.type.Content): String {
@@ -668,10 +754,63 @@ class AiSmartReplyEngine internal constructor(
         private const val TAG = "AiSmartReplyEngine"
         internal const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
         internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
-        private const val PRIMARY_TIMEOUT_MS = 12_000L
-        private const val FALLBACK_TIMEOUT_MS = 22_000L
+        private const val PRIMARY_TIMEOUT_MS = 10_000L
+        private const val FALLBACK_TIMEOUT_MS = 14_000L
         internal const val MAX_VISION_SIDE_PX = 960
         internal const val MAX_HYBRID_VISION_SIDE_PX = 768
+
+        internal fun buildCompactLocalScreenReplyPrompt(
+            visibleScreenText: String,
+            dialect: AiProofreadDialect,
+            keyboardLanguage: KeyboardLanguage
+        ): String {
+            // Keep only the last 10 readable lines (~800 chars max) so 0.6B/1.5B CPUs respond fast!
+            val trimmedChat = visibleScreenText.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+                .takeLast(10)
+                .joinToString("\n")
+                .takeLast(800)
+            val langLine = if (keyboardLanguage == KeyboardLanguage.ENGLISH) {
+                "اكتب الردود بالإنجليزية إن كانت المحادثة إنجليزية، وإلا بلهجة ${dialect.labelAr}."
+            } else {
+                "اكتب الردود بلهجة ${dialect.labelAr} طبيعية ومختصرة."
+            }
+            return """
+                آخر رسائل المحادثة:
+                $trimmedChat
+
+                $langLine
+                أعطني 4 ردود قصيرة ومباشرة جاهزة للإرسال للطرف الآخر، كل رد في سطر مستقل بدون ترقيم أو شرح.
+            """.trimIndent()
+        }
+
+        internal fun buildCompactLocalDialectPrompt(
+            lastIncoming: String,
+            dialect: AiProofreadDialect
+        ): String {
+            val snippet = lastIncoming.trim().take(280)
+            return """
+                الرسالة: "$snippet"
+                اكتب 4 ردود قصيرة ومختلفة بلهجة ${dialect.labelAr}، كل رد في سطر مستقل بدون ترقيم أو شرح.
+            """.trimIndent()
+        }
+
+        internal fun parseFlexibleReplyLines(raw: String): List<String> =
+            raw.lineSequence()
+                .map { line ->
+                    line.trim()
+                        .replace(Regex("^(REPLY|رد|SUMMARY|الملخص|LAST|آخر رسالة)\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("^[-•*\\d.)\\-]+\\s*"), "")
+                        .removeSurrounding("\"")
+                        .removeSurrounding("«", "»")
+                        .trim()
+                }
+                .filter { it.length in 2..160 && !it.startsWith("{") && !it.startsWith("}") }
+                .distinct()
+                .take(5)
+                .toList()
 
         private const val DIRECT_SCREEN_JSON_CONTRACT =
             "\n\nReturn ONLY a valid JSON object matching this exact structure (no markdown):\n" +

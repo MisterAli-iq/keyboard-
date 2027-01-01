@@ -239,6 +239,7 @@ class MrKeyboardService :
     private var aiProofreadJob: Job? = null
     private var aiProofreadPrefetchJob: Job? = null
     private var aiSmartReplyCaptureJob: Job? = null
+    private var aiSmartReplyCaptureWatchdogJob: Job? = null
     private var aiSmartReplyJob: Job? = null
     private var geminiChatJob: Job? = null
     private var aiStatusClearJob: Job? = null
@@ -396,6 +397,8 @@ class MrKeyboardService :
 
         serviceScope.launch {
             MrCapturedTextBridge.smartReplyScreenCaptureEvents.collect { captureOutcome ->
+                aiSmartReplyCaptureWatchdogJob?.cancel()
+                aiSmartReplyCaptureWatchdogJob = null
                 val capturedVisibleText = pendingSmartReplyVisibleText
                 pendingSmartReplyVisibleText = ""
                 handleSmartReplyCapturedFrame(
@@ -982,11 +985,19 @@ class MrKeyboardService :
         suppressedAutoCorrectWord = null
         sessionRejectedAutoCorrectWords.clear()
         aiPredictionJob?.cancel()
-        if (!preserveProofread) {
+        val activeScanOrReply = aiSmartReplyCaptureJob?.isActive == true ||
+            aiSmartReplyCaptureWatchdogJob?.isActive == true ||
+            aiSmartReplyJob?.isActive == true ||
+            aiProofreadUiState.value.isScanningScreen
+        val samePackage = activeEditorIdentity != null &&
+            (incomingIdentity == null || activeEditorIdentity?.packageName == incomingIdentity.packageName)
+        if (!preserveProofread && !(activeScanOrReply && samePackage)) {
             aiThinkingState.value = false
             aiProofreadJob?.cancel()
             aiProofreadPrefetchJob?.cancel()
             aiSmartReplyCaptureJob?.cancel()
+            aiSmartReplyCaptureWatchdogJob?.cancel()
+            aiSmartReplyCaptureWatchdogJob = null
             aiSmartReplyJob?.cancel()
             activeProofreadSession = null
             activeSmartReplySession = null
@@ -1033,11 +1044,19 @@ class MrKeyboardService :
         suppressedAutoCorrectWord = null
         sessionRejectedAutoCorrectWords.clear()
         aiPredictionJob?.cancel()
-        if (!preserveProofread) {
+        val activeScanOrReply = aiSmartReplyCaptureJob?.isActive == true ||
+            aiSmartReplyCaptureWatchdogJob?.isActive == true ||
+            aiSmartReplyJob?.isActive == true ||
+            aiProofreadUiState.value.isScanningScreen
+        val samePackage = activeEditorIdentity != null &&
+            (incomingIdentity == null || activeEditorIdentity?.packageName == incomingIdentity.packageName)
+        if (!preserveProofread && !(activeScanOrReply && samePackage)) {
             aiThinkingState.value = false
             aiProofreadJob?.cancel()
             aiProofreadPrefetchJob?.cancel()
             aiSmartReplyCaptureJob?.cancel()
+            aiSmartReplyCaptureWatchdogJob?.cancel()
+            aiSmartReplyCaptureWatchdogJob = null
             aiSmartReplyJob?.cancel()
             activeProofreadSession = null
             activeSmartReplySession = null
@@ -3146,6 +3165,13 @@ class MrKeyboardService :
     }
 
     private fun dismissAiProofreadAlternativesWindow() {
+        if (aiProofreadUiState.value.isScanningScreen ||
+            aiSmartReplyCaptureJob?.isActive == true ||
+            aiSmartReplyCaptureWatchdogJob?.isActive == true ||
+            aiSmartReplyJob?.isActive == true
+        ) {
+            cancelActiveSmartReplyScan()
+        }
         val proofSession = activeProofreadSession
         val smartSession = activeSmartReplySession
         aiProofreadUiState.value = aiProofreadUiState.value.copy(
@@ -3165,8 +3191,12 @@ class MrKeyboardService :
      */
     private fun handleAiSmartReplyLongPress() {
         performFeedback(SoundKeyKind.NORMAL)
-        if (aiProofreadUiState.value.isScanningScreen) {
-            showTemporaryAiStatus("جارٍ مسح الشاشة وفهم المحادثة بالذكاء الاصطناعي...")
+        if (aiProofreadUiState.value.isScanningScreen ||
+            aiSmartReplyCaptureJob?.isActive == true ||
+            aiSmartReplyCaptureWatchdogJob?.isActive == true ||
+            aiSmartReplyJob?.isActive == true
+        ) {
+            cancelActiveSmartReplyScan("تم إلغاء مسح الشاشة — اضغط مطولاً لإعادة المحاولة")
             return
         }
         val existingSmartSession = activeSmartReplySession
@@ -3180,8 +3210,8 @@ class MrKeyboardService :
                 showAlternativesWindow = true,
                 isLoadingAlternatives = false,
                 selectedDialect = existingSmartSession.dialect,
-                usedOfflinePack = false,
-                tier = AiProofreadTier.CLOUD,
+                usedOfflinePack = existingSmartSession.usedOfflinePack,
+                tier = existingSmartSession.tier,
                 alternatives = existingSmartSession.replies,
                 appliedText = existingSmartSession.appliedReplyText,
                 originalText = "",
@@ -3191,6 +3221,27 @@ class MrKeyboardService :
             return
         }
         startAiSmartReplyScreenScan(openOverlayWhenDone = false)
+    }
+
+    private fun cancelActiveSmartReplyScan(statusMsg: String? = null) {
+        aiSmartReplyCaptureJob?.cancel()
+        aiSmartReplyCaptureJob = null
+        aiSmartReplyCaptureWatchdogJob?.cancel()
+        aiSmartReplyCaptureWatchdogJob = null
+        aiSmartReplyJob?.cancel()
+        aiSmartReplyJob = null
+        pendingSmartReplyVisibleText = ""
+        smartReplyOpenGeminiWhenCaptured = false
+        SmartReplyScanFlashOverlay.stopWithFadeOut()
+        aiThinkingState.value = false
+        aiProofreadUiState.value = aiProofreadUiState.value.copy(
+            isScanningScreen = false,
+            isLoadingAlternatives = false,
+            hasActiveSmartReply = activeSmartReplySession != null
+        )
+        if (!statusMsg.isNullOrBlank()) {
+            showTemporaryAiStatus(statusMsg)
+        }
     }
 
     private fun resolvePreferredSmartReplyDialect(settingsSnap: KeyboardSettings): com.example.data.preferences.AiProofreadDialect {
@@ -3238,14 +3289,34 @@ class MrKeyboardService :
             showTemporaryAiStatus("مسح الشاشة للردود الذكية متوقف في حقول كلمات المرور")
             return
         }
-        if (aiSmartReplyCaptureJob?.isActive == true || aiSmartReplyJob?.isActive == true) {
+        if (aiSmartReplyCaptureJob?.isActive == true ||
+            aiSmartReplyCaptureWatchdogJob?.isActive == true ||
+            aiSmartReplyJob?.isActive == true
+        ) {
+            cancelActiveSmartReplyScan("تم إلغاء المسح السابق — اضغط مطولاً للبدء مجدداً")
             return
         }
 
         val targetDialect = resolvePreferredSmartReplyDialect(settingsSnap)
         smartReplyOpenOverlayWhenCaptured = openOverlayWhenDone
         smartReplyOpenGeminiWhenCaptured = openGeminiWhenDone
-        proofreadRestartGuardUntilMs = SystemClock.uptimeMillis() + 8000L
+        proofreadRestartGuardUntilMs = SystemClock.uptimeMillis() + 60_000L
+
+        val executionMode = com.example.engine.LocalLlmModelManager.getInstance(applicationContext).getExecutionMode()
+        if (executionMode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY &&
+            !MrScreenCaptureAccessibilityService.isReady()
+        ) {
+            val msg = "الوضع المحلي يحتاج تفعيل «خدمة قراءة الشاشة (إمكانية الوصول)» من الإعدادات."
+            aiProofreadUiState.value = aiProofreadUiState.value.copy(
+                mode = AiOverlayMode.SMART_REPLY,
+                isScanningScreen = false,
+                isLoadingAlternatives = false,
+                showAlternativesWindow = openOverlayWhenDone,
+                alternativesError = msg
+            )
+            showTemporaryAiStatus(msg)
+            return
+        }
 
         if (!MrCapturedTextBridge.hasAnyScreenCapturePermission()) {
             showTemporaryAiStatus("يرجى منح إذن قراءة الشاشة لمرة واحدة لاقتراح الردود")
@@ -3268,20 +3339,27 @@ class MrKeyboardService :
             conversationSummary = activeSmartReplySession?.conversationSummary.orEmpty(),
             alternativesError = null
         )
-        showTemporaryAiStatus("جارٍ مسح الشاشة وفهم المحادثة بجيمناي...")
+        showTemporaryAiStatus(
+            if (executionMode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {
+                "جارٍ قراءة نص المحادثة وتوليد الردود محلياً..."
+            } else {
+                "جارٍ قراءة المحادثة واقتراح الردود..."
+            }
+        )
 
         val cropRect = computeSmartReplyCropRect()
-        val visibleTextSnapshot = if (MrScreenCaptureAccessibilityService.isReady()) {
-            MrScreenCaptureAccessibilityService.readVisibleChatTextSnapshot(maxBottomPx = cropRect?.bottom)
-        } else {
-            ""
-        }
-        pendingSmartReplyVisibleText = visibleTextSnapshot
 
         if (MrScreenCaptureAccessibilityService.isReady()) {
             aiSmartReplyCaptureJob?.cancel()
-            aiSmartReplyCaptureJob = serviceScope.launch(Dispatchers.IO) {
-                val outcome = MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRect)
+            aiSmartReplyCaptureWatchdogJob?.cancel()
+            aiSmartReplyCaptureJob = serviceScope.launch(Dispatchers.Default) {
+                // Read window text off the main thread so heavy chat apps never stutter on long-press.
+                val visibleTextSnapshot = MrScreenCaptureAccessibilityService.readVisibleChatTextSnapshot(
+                    maxBottomPx = cropRect?.bottom
+                )
+                val outcome = withContext(Dispatchers.IO) {
+                    MrScreenCaptureAccessibilityService.captureRegionBitmapResult(cropRectPx = cropRect)
+                }
                 if (outcome is FrameCaptureResult.Success || visibleTextSnapshot.isNotBlank()) {
                     SmartReplyScanFlashOverlay.startContinuous(this@MrKeyboardService)
                 }
@@ -3295,6 +3373,32 @@ class MrKeyboardService :
                 }
             }
         } else {
+            pendingSmartReplyVisibleText = ""
+            aiSmartReplyCaptureWatchdogJob?.cancel()
+            aiSmartReplyCaptureWatchdogJob = serviceScope.launch(Dispatchers.Main.immediate) {
+                delay(6_000L)
+                if (aiProofreadUiState.value.isScanningScreen && aiSmartReplyJob?.isActive != true) {
+                    val savedText = pendingSmartReplyVisibleText
+                    pendingSmartReplyVisibleText = ""
+                    if (savedText.isNotBlank()) {
+                        handleSmartReplyCapturedFrame(
+                            outcome = FrameCaptureResult.Failed,
+                            openOverlayWhenDone = openOverlayWhenDone,
+                            visibleScreenText = savedText
+                        )
+                    } else {
+                        SmartReplyScanFlashOverlay.stopWithFadeOut()
+                        aiThinkingState.value = false
+                        val timeoutMsg = "لم تستجب خدمة تصوير الشاشة — فعّل إمكانية الوصول من الإعدادات أو حاول مجدداً."
+                        aiProofreadUiState.value = aiProofreadUiState.value.copy(
+                            isScanningScreen = false,
+                            isLoadingAlternatives = false,
+                            alternativesError = timeoutMsg
+                        )
+                        showTemporaryAiStatus(timeoutMsg)
+                    }
+                }
+            }
             MrFloatingCaptureService.sendAction(this, MrOverlayActions.ACTION_CAPTURE_SMART_REPLY_SCREEN) {
                 if (cropRect != null) {
                     putExtra(MrOverlayActions.EXTRA_RECT_LEFT, cropRect.left)
@@ -3428,7 +3532,9 @@ class MrKeyboardService :
                                 detectedLanguage = result.detectedLanguage,
                                 dialect = dialect,
                                 replies = result.replies,
-                                conversationTranscript = result.conversationTranscript
+                                conversationTranscript = result.conversationTranscript,
+                                usedOfflinePack = result.usedOfflinePack,
+                                tier = result.tier
                             )
                             activeSmartReplySession = newSession
                             lastSmartReplyDialect = dialect
@@ -3447,8 +3553,8 @@ class MrKeyboardService :
                                 showAlternativesWindow = openOverlayWhenDone && !shouldOpenGemini,
                                 isLoadingAlternatives = false,
                                 selectedDialect = dialect,
-                                usedOfflinePack = false,
-                                tier = AiProofreadTier.CLOUD,
+                                usedOfflinePack = result.usedOfflinePack,
+                                tier = result.tier,
                                 alternatives = result.replies,
                                 appliedText = "",
                                 originalText = "",
@@ -3549,7 +3655,9 @@ class MrKeyboardService :
                         is AiAlternativesResult.Success -> {
                             val updated = latest.copy(
                                 dialect = dialect,
-                                replies = result.alternatives
+                                replies = result.alternatives,
+                                usedOfflinePack = result.usedOfflinePack,
+                                tier = result.tier
                             )
                             activeSmartReplySession = updated
                             lastSmartReplyDialect = dialect
@@ -3563,8 +3671,8 @@ class MrKeyboardService :
                                 showAlternativesWindow = true,
                                 isLoadingAlternatives = false,
                                 selectedDialect = dialect,
-                                usedOfflinePack = false,
-                                tier = AiProofreadTier.CLOUD,
+                                usedOfflinePack = result.usedOfflinePack,
+                                tier = result.tier,
                                 alternatives = result.alternatives,
                                 appliedText = updated.appliedReplyText,
                                 originalText = "",
@@ -3583,8 +3691,8 @@ class MrKeyboardService :
                                 showAlternativesWindow = true,
                                 isLoadingAlternatives = false,
                                 selectedDialect = dialect,
-                                usedOfflinePack = false,
-                                tier = AiProofreadTier.CLOUD,
+                                usedOfflinePack = latest.usedOfflinePack,
+                                tier = latest.tier,
                                 alternatives = latest.replies,
                                 appliedText = latest.appliedReplyText,
                                 originalText = "",

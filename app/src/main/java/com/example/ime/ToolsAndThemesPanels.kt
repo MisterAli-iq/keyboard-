@@ -1058,7 +1058,11 @@ internal fun ToolsGridImePanel(
     val allOrderedTools = remember(toolsState.toolbarOrder) {
         val base = toolsState.toolbarOrder.distinct()
         val missing = ToolbarToolId.entries.filter { it !in base }
-        (base + missing).filter { it != ToolbarToolId.RESIZE && it != ToolbarToolId.FORMAT }
+        (base + missing).filter {
+            it != ToolbarToolId.RESIZE &&
+                it != ToolbarToolId.FORMAT &&
+                it != ToolbarToolId.ONE_HANDED
+        }
     }
 
     Column(
