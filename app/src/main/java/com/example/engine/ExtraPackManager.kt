@@ -46,11 +46,21 @@ data class ExtraPackStatus(
     val installedSizeBytes: Long = 0L,
     val autoDownloadAttempted: Boolean = false
 ) {
+    val translationsReady: Boolean
+        get() = totalTranslationCount > 0 && downloadedTranslationCount >= totalTranslationCount
+
     val totalCount: Int
-        get() = 5
+        get() = 6
 
     val readyCount: Int
-        get() = listOf(iosEmojiReady, lexiconReady, handwritingReady, voiceReady, aiProofreadReady).count { it }
+        get() = listOf(
+            translationsReady,
+            iosEmojiReady,
+            lexiconReady,
+            handwritingReady,
+            voiceReady,
+            aiProofreadReady
+        ).count { it }
 
     val allReady: Boolean
         get() = readyCount == totalCount
@@ -289,11 +299,13 @@ class ExtraPackManager private constructor(private val appContext: Context) {
             OfflineAiProofreadEngine.loadFromFile(File(aiProofreadDir, AI_PROOFREAD_PACK_FILE))
         }
         val langDownloadedCount = googleTranslationModels.downloadedCount()
+        val langTotalCount = TranslationLanguagePack.entries.size
+        val translationsOk = langTotalCount > 0 && langDownloadedCount >= langTotalCount
         val langDownloading = googleTranslationModels.anyDownloading()
         val sizeBytes = installedSizeBytes()
         val current = _status.value
-        val totalCount = 5
-        val readyCount = listOf(emojiOk, lexOk, hwOk, voiceOk, aiOk).count { it }
+        val totalCount = 6
+        val readyCount = listOf(translationsOk, emojiOk, lexOk, hwOk, voiceOk, aiOk).count { it }
         val allReady = readyCount == totalCount
         _status.value = current.copy(
             iosEmojiReady = emojiOk,
@@ -302,23 +314,22 @@ class ExtraPackManager private constructor(private val appContext: Context) {
             voiceReady = voiceOk,
             aiProofreadReady = aiOk,
             downloadedTranslationCount = langDownloadedCount,
-            totalTranslationCount = TranslationLanguagePack.entries.size,
+            totalTranslationCount = langTotalCount,
             anyTranslationDownloading = langDownloading,
             installedSizeBytes = sizeBytes,
             overallProgress = if (current.isDownloading) current.overallProgress else readyCount / totalCount.toFloat(),
             statusMessage = when {
                 current.isDownloading -> current.statusMessage
-                allReady && langDownloadedCount > 0 -> "جميع الحزم جاهزة ($langDownloadedCount لغات ترجمة محمّلة) ✓"
-                allReady -> "الحزم الإضافية مكتملة وجاهزة ✓"
+                allReady -> "ملف الإضافات الشامل محمّل وجاهز بالكامل ✓"
                 readyCount > 0 || langDownloadedCount > 0 ->
-                    "محمّل: $readyCount/$totalCount حزم • $langDownloadedCount لغات ترجمة (اختياري)"
-                else -> "التطبيق الأساسي خفيف الحجم • التنزيلات الإضافية وملفات الترجمة اختيارية بالكامل"
+                    "محمّل جزئياً ($readyCount/$totalCount) • اضغط لاستكمال ملف الإضافات الشامل"
+                else -> "ملف إضافة واحد اختياري يشمل ترجمة 4 لغات وكل إضافات التطبيق"
             }
         )
     }
 
     /**
-     * All extra packs and translation language models are strictly OPTIONAL (ليس إجباري).
+     * The unified add-on pack is strictly OPTIONAL (ليس إجباري).
      * Never forces automatic background downloads on first launch — only refreshes local status.
      */
     fun autoStartAfterInstallIfNeeded() {
@@ -335,76 +346,88 @@ class ExtraPackManager private constructor(private val appContext: Context) {
         _status.value = _status.value.copy(
             isDownloading = true,
             errorMessage = null,
-            statusMessage = "جارٍ تنزيل الملف الإضافي للميزات الكاملة..."
+            statusMessage = "جارٍ تنزيل ملف الإضافات الشامل..."
         )
 
         activeJob = scope.launch {
             val errors = mutableListOf<String>()
             try {
-                // Step 1: iOS Emoji Pack (0% -> 35%)
+                // Step 1: 4 Translation Languages (Arabic, English, Chinese, Simplified Chinese) (0% -> 32%)
+                val failedLangs = runCatching {
+                    googleTranslationModels.downloadAllCoreLanguagesBlocking { p, msg ->
+                        updateProgress(0.0f + p * 0.32f, "$msg ${(p * 32).toInt()}%")
+                    }
+                }.getOrElse { listOf("الترجمة") }
+                if (failedLangs.isNotEmpty()) {
+                    errors.add("الترجمة (${failedLangs.joinToString("، ")})")
+                }
+
+                // Step 2: iOS Emoji Pack (32% -> 62%)
                 if (!isIosEmojiPackInstalled()) {
                     runCatching {
                         downloadIosEmojiPackInternal { p ->
-                            updateProgress(0.0f + p * 0.35f, "جارٍ تنزيل حزمة إيموجي آيفون ${(p * 100).toInt()}%...")
+                            updateProgress(0.32f + p * 0.30f, "جارٍ تنزيل إيموجي آيفون ${(32 + p * 30).toInt()}%...")
                         }
                     }.onFailure { errors.add("إيموجي آيفون") }
                 } else {
-                    updateProgress(0.35f, "حزمة إيموجي آيفون جاهزة ✓")
+                    updateProgress(0.62f, "إيموجي آيفون جاهز ✓")
                 }
 
-                // Step 2: Extended Arabic & English 50K Dictionary + Translation Pack (35% -> 68%)
+                // Step 3: Extended Arabic & English 50K Dictionary (62% -> 82%)
                 if (!isLexiconPackInstalled()) {
                     runCatching {
                         downloadLexiconPackInternal { p ->
-                            updateProgress(0.35f + p * 0.33f, "جارٍ تنزيل القاموس الموسّع والترجمة ${(p * 100).toInt()}%...")
+                            updateProgress(0.62f + p * 0.20f, "جارٍ تنزيل القاموس الموسّع 50K ${(62 + p * 20).toInt()}%...")
                         }
-                    }.onFailure { errors.add("القاموس والترجمة") }
+                    }.onFailure { errors.add("القاموس الموسّع") }
                 } else {
-                    updateProgress(0.68f, "القاموس والترجمة جاهز ✓")
+                    updateProgress(0.82f, "القاموس الموسّع جاهز ✓")
                 }
 
-                // Step 3: Smart Handwriting Pack (68% -> 79%)
+                // Step 4: Smart Handwriting Pack (82% -> 88%)
                 if (!isHandwritingPackInstalled()) {
                     runCatching {
                         installHandwritingPackInternal()
-                        updateProgress(0.79f, "تم تفعيل حزمة خط اليد الذكي ✓")
-                    }.onFailure { errors.add("خط اليد الذكي") }
+                        updateProgress(0.88f, "تم تفعيل خط اليد الذكي ✓")
+                    }.onFailure { errors.add("خط اليد") }
                 } else {
-                    updateProgress(0.79f, "خط اليد الذكي جاهز ✓")
+                    updateProgress(0.88f, "خط اليد الذكي جاهز ✓")
                 }
 
-                // Step 4: Android On-Device Voice Pack (79% -> 90%)
+                // Step 5: Android On-Device Voice Pack (88% -> 94%)
                 if (!isVoicePackInstalled()) {
                     runCatching {
                         installVoicePackInternal()
-                        updateProgress(0.90f, "تم تفعيل حزمة الصوت بدون نت ✓")
+                        updateProgress(0.94f, "تم تفعيل الإملاء الصوتي بدون نت ✓")
                     }.onFailure { errors.add("الصوت بدون نت") }
                 } else {
-                    updateProgress(0.90f, "حزمة الصوت جاهزة ✓")
+                    updateProgress(0.94f, "الإملاء الصوتي جاهز ✓")
                 }
 
-                // Step 5: Offline AI Proofread & 4-Dialect Pack (90% -> 100%)
+                // Step 6: Offline AI Proofread & Gemini Nano Support (94% -> 100%)
                 if (!isAiProofreadPackInstalled()) {
                     runCatching {
                         installAiProofreadPackInternal()
-                        updateProgress(1.0f, "تم تفعيل حزمة التصحيح الذكي Ai بدون نت ✓")
-                    }.onFailure { errors.add("تصحيح Ai بدون نت") }
+                        updateProgress(1.0f, "تم تفعيل التصحيح الذكي Ai بدون نت ✓")
+                    }.onFailure { errors.add("تصحيح Ai") }
                 } else {
                     ensureAiProofreadPackLoaded()
-                    updateProgress(1.0f, "حزمة تصحيح Ai بدون نت جاهزة ✓")
+                    updateProgress(1.0f, "التصحيح الذكي جاهز ✓")
                 }
 
-                // Notify sub-managers to refresh their state flows (metadata only; sprite sheet bitmap loads lazily when Emoji opens)
                 OfflineVoicePackManager.getInstance(appContext).refreshPackAvailability()
                 IosEmojiAtlas.reloadCatalogOnly(appContext)
             } finally {
+                val langCount = googleTranslationModels.downloadedCount()
+                val langTotal = TranslationLanguagePack.entries.size
+                val translationsOk = langTotal > 0 && langCount >= langTotal
                 val emojiOk = isIosEmojiPackInstalled()
                 val lexOk = isLexiconPackInstalled()
                 val hwOk = isHandwritingPackInstalled()
                 val voiceOk = isVoicePackInstalled()
                 val aiOk = isAiProofreadPackInstalled()
-                val totalCount = 5
-                val readyCount = listOf(emojiOk, lexOk, hwOk, voiceOk, aiOk).count { it }
+                val totalCount = 6
+                val readyCount = listOf(translationsOk, emojiOk, lexOk, hwOk, voiceOk, aiOk).count { it }
                 val allOk = readyCount == totalCount
                 _status.value = _status.value.copy(
                     iosEmojiReady = emojiOk,
@@ -417,6 +440,9 @@ class ExtraPackManager private constructor(private val appContext: Context) {
                     voiceDownloading = false,
                     aiProofreadReady = aiOk,
                     aiProofreadDownloading = false,
+                    downloadedTranslationCount = langCount,
+                    totalTranslationCount = langTotal,
+                    anyTranslationDownloading = false,
                     isDownloading = false,
                     overallProgress = readyCount / totalCount.toFloat(),
                     installedSizeBytes = installedSizeBytes(),
@@ -424,9 +450,9 @@ class ExtraPackManager private constructor(private val appContext: Context) {
                         "تعذر تحميل: ${errors.joinToString("، ")} • تحقق من الإنترنت وأعد المحاولة"
                     } else null,
                     statusMessage = when {
-                        allOk -> "الملف الإضافي مكتمل وجاهز بالكامل ✓"
-                        errors.isNotEmpty() -> "اكتمل $readyCount/$totalCount حزم • اضغط للاستكمال عند توفر الإنترنت"
-                        else -> "تم تثبيت $readyCount من $totalCount حزم إضافية"
+                        allOk -> "ملف الإضافات الشامل محمّل وجاهز بالكامل ✓"
+                        errors.isNotEmpty() -> "اكتمل $readyCount/$totalCount • اضغط للاستكمال عند توفر الإنترنت"
+                        else -> "تم تثبيت $readyCount من $totalCount عناصر في ملف الإضافات الشامل"
                     }
                 )
             }

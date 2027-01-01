@@ -531,32 +531,9 @@ fun SettingsAndAboutScreen(
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     Text(
-                        text = "حزم العمل بدون إنترنت",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ElectricSky
-                    )
-                    OfflineTranslatePackRow(
-                        isReady = isTranslatorReady,
-                        isDownloading = isTranslatorDownloading,
-                        statusMessage = translatorMessage,
-                        onDownload = onDownloadTranslatePack
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    OfflineVoicePackRow(
-                        isReady = isVoicePackReady,
-                        isArabicReady = isVoiceArabicReady,
-                        isEnglishReady = isVoiceEnglishReady,
-                        isDownloading = isVoicePackDownloading,
-                        progress = voicePackProgress,
-                        statusMessage = voicePackMessage,
-                        onDownload = onDownloadVoicePack
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                    OfflineAiProofreadPackRow(
-                        isReady = extraPackStatus?.aiProofreadReady == true,
-                        isDownloading = extraPackStatus?.aiProofreadDownloading == true,
-                        onDownload = onDownloadAiProofreadPack
+                        text = "جميع ملفات الترجمة (العربية، الإنجليزية، الصينية، الصينية المبسطة) مع الصوت وتصحيح Ai بدون نت مدمجة الآن في «ملف الإضافات الشامل» أعلى هذه الصفحة.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -984,6 +961,9 @@ fun SettingsAndAboutScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    PersonalGeminiConnectionCard(
+                        onShowMessage = onShowMessage
+                    )
                     AiSuggestionsTestCard(
                         uiState = aiSuggestionsUiState,
                         onTest = onTestAiSuggestions,
@@ -1018,15 +998,10 @@ fun SettingsAndAboutScreen(
                             )
                         }
                     }
-                    InkModelRow(
-                        label = "نموذج العربية (ar)",
-                        state = arabicInkState,
-                        onDownload = { onDownloadInkModel(KeyboardLanguage.ARABIC) }
-                    )
-                    InkModelRow(
-                        label = "نموذج الإنجليزية (en-US)",
-                        state = englishInkState,
-                        onDownload = { onDownloadInkModel(KeyboardLanguage.ENGLISH) }
+                    Text(
+                        text = "نماذج خط اليد (العربية والإنجليزية) مدمجة تلقائياً داخل «ملف الإضافات الشامل».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

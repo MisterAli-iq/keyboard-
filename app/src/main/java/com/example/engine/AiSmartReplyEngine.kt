@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import com.example.data.ai.PersonalGeminiClient
+import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -273,12 +275,30 @@ class AiSmartReplyEngine internal constructor(
         )
 
         return try {
+            val personalKey = if (visionRunner == null && textRunner == null) {
+                PersonalGeminiConfig.getApiKey()
+            } else {
+                ""
+            }
             val rawJson = try {
                 when {
                     scaledBitmap != null && visionRunner != null ->
                         visionRunner.invoke(scaledBitmap, prompt)
                     scaledBitmap == null && textRunner != null ->
                         textRunner.invoke(prompt)
+                    personalKey.isNotBlank() -> {
+                        PersonalGeminiClient.generateContent(
+                            apiKey = personalKey,
+                            prompt = prompt + DIRECT_SCREEN_JSON_CONTRACT,
+                            systemInstruction = systemPromptText,
+                            bitmap = scaledBitmap,
+                            expectJson = true,
+                            temperature = 0.55f,
+                            maxOutputTokens = 2048,
+                            primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
+                            fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+                        )
+                    }
                     else -> {
                         val input = content {
                             if (scaledBitmap != null) {
@@ -360,14 +380,29 @@ class AiSmartReplyEngine internal constructor(
             visibleScreenText = visibleScreenText,
             hasScreenshotImage = scaledBitmap != null
         )
-        val input = content {
-            if (scaledBitmap != null) {
-                image(scaledBitmap)
+        val personalKey = PersonalGeminiConfig.getApiKey()
+        val rawPlain = if (personalKey.isNotBlank()) {
+            PersonalGeminiClient.generateContent(
+                apiKey = personalKey,
+                prompt = plainPrompt,
+                systemInstruction = systemPromptText,
+                bitmap = scaledBitmap,
+                expectJson = false,
+                temperature = 0.55f,
+                maxOutputTokens = 1536,
+                primaryTimeoutMs = FALLBACK_TIMEOUT_MS,
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+            )
+        } else {
+            val input = content {
+                if (scaledBitmap != null) {
+                    image(scaledBitmap)
+                }
+                text(plainPrompt)
             }
-            text(plainPrompt)
-        }
-        val rawPlain = withTimeout(FALLBACK_TIMEOUT_MS) {
-            streamModelText(plainReplyModel, input)
+            withTimeout(FALLBACK_TIMEOUT_MS) {
+                streamModelText(plainReplyModel, input)
+            }
         }
         return parsePlainTextRepliesFallback(rawPlain, visibleScreenText)
     }
@@ -416,15 +451,28 @@ class AiSmartReplyEngine internal constructor(
         )
 
         return try {
-            val rawJson = if (textRunner != null) {
-                textRunner.invoke(prompt)
-            } else {
-                val input = content { text(prompt) }
-                runWithSplitTimeoutFailover(
-                    primary = primaryDialectModel,
-                    fallback = fallbackDialectModel
-                ) { model ->
-                    streamModelText(model, input)
+            val personalKey = if (textRunner == null) PersonalGeminiConfig.getApiKey() else ""
+            val rawJson = when {
+                textRunner != null -> textRunner.invoke(prompt)
+                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
+                    apiKey = personalKey,
+                    prompt = prompt + DIRECT_REPLIES_JSON_CONTRACT,
+                    systemInstruction = systemPromptText,
+                    bitmap = null,
+                    expectJson = true,
+                    temperature = 0.72f,
+                    maxOutputTokens = 2048,
+                    primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
+                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+                )
+                else -> {
+                    val input = content { text(prompt) }
+                    runWithSplitTimeoutFailover(
+                        primary = primaryDialectModel,
+                        fallback = fallbackDialectModel
+                    ) { model ->
+                        streamModelText(model, input)
+                    }
                 }
             }
 
@@ -528,30 +576,11 @@ class AiSmartReplyEngine internal constructor(
     }
 
     private fun friendlyErrorMessage(t: Throwable, fallback: String): String {
-        var cur: Throwable? = t
-        while (cur != null) {
-            when (cur) {
-                is UnknownHostException -> return "لا يوجد اتصال بالإنترنت حالياً."
-                is SocketTimeoutException, is RequestTimeoutException -> return "الإنترنت بطيء جداً، حاول مجدداً."
-                is QuotaExceededException -> return "الخدمة مشغولة مؤقتاً، جرّب بعد قليل."
-                is ResponseStoppedException -> return "توقّف تحليل المحادثة مؤقتاً، حاول مسح الشاشة مجدداً."
-                is IOException -> return "تعذّر الاتصال بالإنترنت، تحقق من الشبكة."
-                is UnknownException, is ServerException -> {
-                    val m = cur.message.orEmpty()
-                    if (m.contains("AppCheck", ignoreCase = true) || m.contains("403") || m.contains("PERMISSION_DENIED")) {
-                        return "تعذّر التحقق من أمان الجهاز (App Check)، تأكد من الإنترنت وتحديث التطبيق."
-                    }
-                    if (m.contains("429") || m.contains("RESOURCE_EXHAUSTED")) {
-                        return "تم الوصول للحد المؤقت، حاول بعد لحظات."
-                    }
-                    if (m.contains("400") || m.contains("INVALID_ARGUMENT")) {
-                        return "تعذّر إرسال لقطة الشاشة للتحليل، حاول مجدداً."
-                    }
-                }
-            }
-            cur = cur.cause
-        }
-        return fallback
+        return PersonalGeminiClient.diagnoseArabicError(
+            t = t,
+            fallbackAr = fallback,
+            includeKeyHint = true
+        )
     }
 
     companion object {
@@ -562,6 +591,14 @@ class AiSmartReplyEngine internal constructor(
         private const val FALLBACK_TIMEOUT_MS = 22_000L
         internal const val MAX_VISION_SIDE_PX = 960
         internal const val MAX_HYBRID_VISION_SIDE_PX = 768
+
+        private const val DIRECT_SCREEN_JSON_CONTRACT =
+            "\n\nReturn ONLY a valid JSON object matching this exact structure (no markdown):\n" +
+                """{"hasConversation":true,"focusedScreenTexts":["الطرف الآخر: ..."],"conversationSummary":"...","lastIncomingMessage":"...","detectedLanguage":"ar","replies":[{"title":"طبيعي","text":"..."}]}"""
+
+        private const val DIRECT_REPLIES_JSON_CONTRACT =
+            "\n\nReturn ONLY a valid JSON object matching this exact structure (no markdown):\n" +
+                """{"replies":[{"title":"طبيعي","text":"..."}]}"""
 
         internal fun resolveVisionMaxSidePx(hasVisibleText: Boolean): Int =
             if (hasVisibleText) MAX_HYBRID_VISION_SIDE_PX else MAX_VISION_SIDE_PX

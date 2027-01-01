@@ -1406,22 +1406,22 @@ class MrKeyboardEngineTest {
     }
 
     @Test
-    fun `symbols quick popup metrics expose all 5 actions and map slide positions accurately`() {
+    fun `symbols quick popup metrics expose 3 actions (Cancel, Picker, Settings) and map slide positions accurately`() {
         assertEquals(
             listOf(
+                com.example.ime.SymbolsQuickAction.CANCEL,
                 com.example.ime.SymbolsQuickAction.KEYBOARD_PICKER,
-                com.example.ime.SymbolsQuickAction.SETTINGS,
-                com.example.ime.SymbolsQuickAction.TOGGLE_TOOLBAR,
-                com.example.ime.SymbolsQuickAction.TOGGLE_NUMBERS,
-                com.example.ime.SymbolsQuickAction.TOGGLE_ALL
+                com.example.ime.SymbolsQuickAction.SETTINGS
             ),
             com.example.ime.SymbolsQuickPopupMetrics.orderedActions
         )
         val anchor = androidx.compose.ui.geometry.Rect(left = 4f, top = 210f, right = 60f, bottom = 256f)
         val idx0 = com.example.ime.SymbolsQuickPopupMetrics.resolveSelectedIndex(anchor, 390, 0f, 1f)
-        val idx4 = com.example.ime.SymbolsQuickPopupMetrics.resolveSelectedIndex(anchor, 390, 290f, 1f)
+        val idx1 = com.example.ime.SymbolsQuickPopupMetrics.resolveSelectedIndex(anchor, 390, 95f, 1f)
+        val idx2 = com.example.ime.SymbolsQuickPopupMetrics.resolveSelectedIndex(anchor, 390, 190f, 1f)
         assertEquals(0, idx0)
-        assertEquals(4, idx4)
+        assertEquals(1, idx1)
+        assertEquals(2, idx2)
     }
 
     @Test
@@ -2355,16 +2355,17 @@ class MrKeyboardEngineTest {
     }
 
     @Test
-    fun `extra pack status counts 5 packs including ai proofread pack and cloud settings sync aiProofreadDialect`() {
+    fun `extra pack status counts 6 packs including translations and ai proofread pack and cloud settings sync aiProofreadDialect`() {
         val fullStatus = com.example.engine.ExtraPackStatus(
             iosEmojiReady = true,
             lexiconReady = true,
             handwritingReady = true,
             voiceReady = true,
-            aiProofreadReady = true
+            aiProofreadReady = true,
+            downloadedTranslationCount = com.example.engine.TranslationLanguagePack.entries.size
         )
-        assertEquals(5, fullStatus.totalCount)
-        assertEquals(5, fullStatus.readyCount)
+        assertEquals(6, fullStatus.totalCount)
+        assertEquals(6, fullStatus.readyCount)
         assertTrue(fullStatus.allReady)
 
         assertEquals(5, com.example.data.preferences.AiProofreadDialect.entries.size)

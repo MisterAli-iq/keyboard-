@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import com.example.data.ai.PersonalGeminiClient
+import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -444,21 +446,34 @@ class AiProofreadEngine internal constructor(
         )
 
         return try {
-            val rawJson = if (cloudProofreadRunner != null) {
-                cloudProofreadRunner.invoke(prompt)
-            } else {
-                runWithFallback(
-                    primary = fastPrimaryProofreadModel,
-                    fallback = fallbackProofreadModel
-                ) { model ->
-                    val buffer = StringBuilder()
-                    model.generateContentStream(prompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            buffer.append(delta)
+            val personalKey = if (cloudProofreadRunner == null) PersonalGeminiConfig.getApiKey(appContext) else ""
+            val rawJson = when {
+                cloudProofreadRunner != null -> cloudProofreadRunner.invoke(prompt)
+                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
+                    apiKey = personalKey,
+                    prompt = prompt + "\n\nReturn ONLY JSON: {\"correctedText\":\"...\"}",
+                    systemInstruction = "Expert Arabic & English keyboard proofreader. Fix spelling, typos, hamza, and grammar while respecting the requested dialect. Return ONLY JSON {\"correctedText\":\"...\"}.",
+                    bitmap = null,
+                    expectJson = true,
+                    temperature = 0.15f,
+                    maxOutputTokens = 2048,
+                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
+                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS + 4_000L
+                )
+                else -> {
+                    runWithFallback(
+                        primary = fastPrimaryProofreadModel,
+                        fallback = fallbackProofreadModel
+                    ) { model ->
+                        val buffer = StringBuilder()
+                        model.generateContentStream(prompt).collect { chunk ->
+                            val delta = chunk.text
+                            if (!delta.isNullOrEmpty()) {
+                                buffer.append(delta)
+                            }
                         }
+                        buffer.toString()
                     }
-                    buffer.toString()
                 }
             }
 
@@ -572,21 +587,34 @@ class AiProofreadEngine internal constructor(
         )
 
         return try {
-            val rawJson = if (cloudAlternativesRunner != null) {
-                cloudAlternativesRunner.invoke(prompt)
-            } else {
-                runWithFallback(
-                    primary = fastPrimaryAlternativesModel,
-                    fallback = fallbackAlternativesModel
-                ) { model ->
-                    val buffer = StringBuilder()
-                    model.generateContentStream(prompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            buffer.append(delta)
+            val personalKey = if (cloudAlternativesRunner == null) PersonalGeminiConfig.getApiKey(appContext) else ""
+            val rawJson = when {
+                cloudAlternativesRunner != null -> cloudAlternativesRunner.invoke(prompt)
+                personalKey.isNotBlank() -> PersonalGeminiClient.generateContent(
+                    apiKey = personalKey,
+                    prompt = prompt + "\n\nReturn ONLY JSON: {\"alternatives\":[{\"title\":\"...\",\"text\":\"...\"}]}",
+                    systemInstruction = "Expert Arabic & English editor. Return 2 to 6 distinct revisions matching the target dialect strictly as JSON {\"alternatives\":[{\"title\":\"...\",\"text\":\"...\"}]}.",
+                    bitmap = null,
+                    expectJson = true,
+                    temperature = 0.45f,
+                    maxOutputTokens = 2048,
+                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
+                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS + 4_000L
+                )
+                else -> {
+                    runWithFallback(
+                        primary = fastPrimaryAlternativesModel,
+                        fallback = fallbackAlternativesModel
+                    ) { model ->
+                        val buffer = StringBuilder()
+                        model.generateContentStream(prompt).collect { chunk ->
+                            val delta = chunk.text
+                            if (!delta.isNullOrEmpty()) {
+                                buffer.append(delta)
+                            }
                         }
+                        buffer.toString()
                     }
-                    buffer.toString()
                 }
             }
 
@@ -794,11 +822,11 @@ class AiProofreadEngine internal constructor(
         }
 
         private fun friendlyErrorMessage(t: Throwable, fallbackAr: String): String {
-            val raw = t.localizedMessage?.trim().orEmpty()
-            if (raw.isEmpty() || raw.equals("Something unexpected happened.", ignoreCase = true)) {
-                return fallbackAr
-            }
-            return raw
+            return PersonalGeminiClient.diagnoseArabicError(
+                t = t,
+                fallbackAr = fallbackAr,
+                includeKeyHint = true
+            )
         }
 
         internal fun isTransientAiFailure(e: Exception): Boolean {

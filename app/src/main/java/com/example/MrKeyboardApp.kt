@@ -40,6 +40,7 @@ class MrKeyboardApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.data.ai.PersonalGeminiConfig.init(this)
         DevicePerformanceProfile.init(this)
 
         val database = MrKeyboardDatabase.getInstance(this)

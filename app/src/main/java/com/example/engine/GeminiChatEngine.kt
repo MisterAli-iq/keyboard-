@@ -2,6 +2,8 @@ package com.example.engine
 
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import com.example.data.ai.PersonalGeminiClient
+import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.AiProofreadDialect
 import com.example.data.preferences.KeyboardLanguage
 import com.google.firebase.Firebase
@@ -139,26 +141,45 @@ class GeminiChatEngine internal constructor(
         )
 
         return try {
-            val reply = if (chatStreamRunner != null) {
-                chatStreamRunner.invoke(snapshotHistory, enrichedPrompt, onPartialText)
-            } else {
-                val sdkHistory: List<Content> = snapshotHistory.map { (role, text) ->
-                    content(role) { text(text) }
-                }
-                runWithSplitTimeoutFailover(
-                    primary = primaryChatModel,
-                    fallback = fallbackChatModel
-                ) { model ->
-                    val chat = model.startChat(history = sdkHistory)
-                    val accumulated = StringBuilder()
-                    chat.sendMessageStream(enrichedPrompt).collect { chunk ->
-                        val delta = chunk.text
-                        if (!delta.isNullOrEmpty()) {
-                            accumulated.append(delta)
-                            onPartialText(accumulated.toString())
-                        }
+            val personalKey = if (chatStreamRunner == null) PersonalGeminiConfig.getApiKey() else ""
+            val reply = when {
+                chatStreamRunner != null ->
+                    chatStreamRunner.invoke(snapshotHistory, enrichedPrompt, onPartialText)
+                personalKey.isNotBlank() -> {
+                    val directReply = PersonalGeminiClient.generateChat(
+                        apiKey = personalKey,
+                        history = snapshotHistory,
+                        prompt = enrichedPrompt,
+                        systemInstruction = systemPrompt,
+                        temperature = 0.72f,
+                        maxOutputTokens = 2048,
+                        primaryTimeoutMs = PRIMARY_TIMEOUT_MS + 4_000L,
+                        fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+                    )
+                    if (directReply.isNotBlank()) {
+                        onPartialText(directReply)
                     }
-                    accumulated.toString()
+                    directReply
+                }
+                else -> {
+                    val sdkHistory: List<Content> = snapshotHistory.map { (role, text) ->
+                        content(role) { text(text) }
+                    }
+                    runWithSplitTimeoutFailover(
+                        primary = primaryChatModel,
+                        fallback = fallbackChatModel
+                    ) { model ->
+                        val chat = model.startChat(history = sdkHistory)
+                        val accumulated = StringBuilder()
+                        chat.sendMessageStream(enrichedPrompt).collect { chunk ->
+                            val delta = chunk.text
+                            if (!delta.isNullOrEmpty()) {
+                                accumulated.append(delta)
+                                onPartialText(accumulated.toString())
+                            }
+                        }
+                        accumulated.toString()
+                    }
                 }
             }.trim()
 
@@ -239,26 +260,11 @@ class GeminiChatEngine internal constructor(
     }
 
     private fun friendlyErrorMessage(t: Throwable): String {
-        var cur: Throwable? = t
-        while (cur != null) {
-            when (cur) {
-                is UnknownHostException -> return "لا يوجد اتصال بالإنترنت حالياً."
-                is SocketTimeoutException, is RequestTimeoutException -> return "الاتصال بطيء جداً، حاول مجدداً."
-                is QuotaExceededException -> return "جيمناي مشغول مؤقتاً، جرّب بعد قليل."
-                is IOException -> return "تعذّر الاتصال بالإنترنت، تحقق من الشبكة."
-                is UnknownException, is ServerException -> {
-                    val m = cur.message.orEmpty()
-                    if (m.contains("AppCheck", ignoreCase = true) || m.contains("403") || m.contains("PERMISSION_DENIED")) {
-                        return "يلزم تفعيل اتصال Firebase App Check على هذا الجهاز."
-                    }
-                    if (m.contains("429") || m.contains("RESOURCE_EXHAUSTED")) {
-                        return "تم الوصول للحد المؤقت، حاول بعد لحظات."
-                    }
-                }
-            }
-            cur = cur.cause
-        }
-        return "تعذّر الحصول على رد من جيمناي، حاول مجدداً."
+        return PersonalGeminiClient.diagnoseArabicError(
+            t = t,
+            fallbackAr = "تعذّر الحصول على رد من جيمناي، حاول مجدداً.",
+            includeKeyHint = true
+        )
     }
 
     companion object {

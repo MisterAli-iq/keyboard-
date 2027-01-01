@@ -531,16 +531,16 @@ private fun HomeExtraPackCard(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "التنزيلات والميزات الإضافية (اختياري)",
+                            text = "ملف الإضافات الشامل",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = when {
-                                status.isDownloading -> status.statusMessage ?: "جارٍ تنزيل الحزم المختارة ($progressPct%)..."
-                                allReady -> "محمل (${status.readyCount}/${status.totalCount} • ${status.installedSizeFormatted}) • لغات الترجمة: ${status.downloadedTranslationCount}/${status.totalTranslationCount}"
+                                status.isDownloading -> status.statusMessage ?: "جارٍ تنزيل ملف الإضافات الشامل ($progressPct%)..."
+                                allReady -> "محمّل وجاهز بالكامل (${status.installedSizeFormatted}) ✓"
                                 status.errorMessage != null -> status.errorMessage
-                                else -> "التطبيق الأساسي خفيف الحجم • الإضافات وملفات الترجمة اختيارية ويمكن تنزيلها من الإعدادات"
+                                else -> "ملف واحد اختياري يضم ترجمة 4 لغات (عربي، إنجليزي، صيني، صيني مبسط) وكل إضافات التطبيق"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = when {
@@ -559,7 +559,7 @@ private fun HomeExtraPackCard(
                     Text(
                         text = when {
                             status.isDownloading -> "$progressPct%"
-                            allReady -> "محمل ✓"
+                            allReady -> "محمّل ✓"
                             else -> "اختياري"
                         },
                         color = if (allReady) EmeraldSuccess else ElectricSky,
@@ -575,15 +575,15 @@ private fun HomeExtraPackCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 HomeExtraPackBadge(
-                    label = "ملفات الترجمة (${status.downloadedTranslationCount}/${status.totalTranslationCount})",
-                    ready = status.downloadedTranslationCount > 0,
+                    label = "الترجمة (${status.downloadedTranslationCount}/${status.totalTranslationCount})",
+                    ready = status.translationsReady,
                     downloading = status.anyTranslationDownloading
                 )
                 HomeExtraPackBadge("إيموجي آيفون", status.iosEmojiReady, status.iosEmojiDownloading)
                 HomeExtraPackBadge("القاموس 50K", status.lexiconReady, status.lexiconDownloading)
-                HomeExtraPackBadge("خط اليد الذكي", status.handwritingReady, status.handwritingDownloading)
+                HomeExtraPackBadge("خط اليد", status.handwritingReady, status.handwritingDownloading)
                 HomeExtraPackBadge("الصوت بدون نت", status.voiceReady, status.voiceDownloading)
-                HomeExtraPackBadge("تصحيح Ai بدون نت", status.aiProofreadReady, status.aiProofreadDownloading)
+                HomeExtraPackBadge("تصحيح Ai", status.aiProofreadReady, status.aiProofreadDownloading)
             }
 
             if (status.isDownloading) {
@@ -607,7 +607,7 @@ private fun HomeExtraPackCard(
                 ) {
                     Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (status.anyReady) "استكمال التنزيلات الإضافية" else "تنزيل الميزات الإضافية (اختياري)")
+                    Text(if (status.anyReady) "استكمال تنزيل ملف الإضافات الشامل" else "تنزيل ملف الإضافات الشامل")
                 }
             }
         }

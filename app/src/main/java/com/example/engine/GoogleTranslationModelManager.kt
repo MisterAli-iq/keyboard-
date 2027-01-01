@@ -47,16 +47,6 @@ enum class TranslationLanguagePack(
         primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ar.txt",
         reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/ar-en.txt"
     ),
-    CHINESE(
-        code = "zh",
-        packTitleAr = "ملف اللغة الصينية",
-        languageNameAr = "الصينية",
-        nativeName = "中文",
-        flag = "🇨🇳",
-        estimatedSizeMb = 2.8f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-zh.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/zh-en.txt"
-    ),
     ENGLISH(
         code = "en",
         packTitleAr = "ملف اللغة الإنجليزية",
@@ -67,125 +57,25 @@ enum class TranslationLanguagePack(
         primaryUrl = "https://cdn.jsdelivr.net/gh/hermitdave/FrequencyWords@master/content/2018/en/en_50k.txt",
         reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ar.txt"
     ),
-    TURKISH(
-        code = "tr",
-        packTitleAr = "ملف اللغة التركية",
-        languageNameAr = "التركية",
-        nativeName = "Türkçe",
-        flag = "🇹🇷",
-        estimatedSizeMb = 2.5f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-tr.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/tr-en.txt"
+    CHINESE(
+        code = "zh",
+        packTitleAr = "ملف اللغة الصينية",
+        languageNameAr = "الصينية",
+        nativeName = "中文",
+        flag = "🇨🇳",
+        estimatedSizeMb = 2.8f,
+        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-zh.txt",
+        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/zh-en.txt"
     ),
-    FRENCH(
-        code = "fr",
-        packTitleAr = "ملف اللغة الفرنسية",
-        languageNameAr = "الفرنسية",
-        nativeName = "Français",
-        flag = "🇫🇷",
-        estimatedSizeMb = 3.2f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-fr.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/fr-en.txt"
-    ),
-    SPANISH(
-        code = "es",
-        packTitleAr = "ملف اللغة الإسبانية",
-        languageNameAr = "الإسبانية",
-        nativeName = "Español",
-        flag = "🇪🇸",
-        estimatedSizeMb = 3.1f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-es.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/es-en.txt"
-    ),
-    GERMAN(
-        code = "de",
-        packTitleAr = "ملف اللغة الألمانية",
-        languageNameAr = "الألمانية",
-        nativeName = "Deutsch",
-        flag = "🇩🇪",
-        estimatedSizeMb = 3.1f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-de.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/de-en.txt"
-    ),
-    RUSSIAN(
-        code = "ru",
-        packTitleAr = "ملف اللغة الروسية",
-        languageNameAr = "الروسية",
-        nativeName = "Русский",
-        flag = "🇷🇺",
-        estimatedSizeMb = 3.3f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ru.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/ru-en.txt"
-    ),
-    PERSIAN(
-        code = "fa",
-        packTitleAr = "ملف اللغة الفارسية",
-        languageNameAr = "الفارسية",
-        nativeName = "فارسی",
-        flag = "🇮🇷",
-        estimatedSizeMb = 2.4f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-fa.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/fa-en.txt"
-    ),
-    JAPANESE(
-        code = "ja",
-        packTitleAr = "ملف اللغة اليابانية",
-        languageNameAr = "اليابانية",
-        nativeName = "日本語",
-        flag = "🇯🇵",
-        estimatedSizeMb = 2.7f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ja.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/ja-en.txt"
-    ),
-    KOREAN(
-        code = "ko",
-        packTitleAr = "ملف اللغة الكورية",
-        languageNameAr = "الكورية",
-        nativeName = "한국어",
-        flag = "🇰🇷",
-        estimatedSizeMb = 2.4f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ko.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/ko-en.txt"
-    ),
-    ITALIAN(
-        code = "it",
-        packTitleAr = "ملف اللغة الإيطالية",
-        languageNameAr = "الإيطالية",
-        nativeName = "Italiano",
-        flag = "🇮🇹",
-        estimatedSizeMb = 3.0f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-it.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/it-en.txt"
-    ),
-    PORTUGUESE(
-        code = "pt",
-        packTitleAr = "ملف اللغة البرتغالية",
-        languageNameAr = "البرتغالية",
-        nativeName = "Português",
-        flag = "🇵🇹",
-        estimatedSizeMb = 2.9f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-pt.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/pt-en.txt"
-    ),
-    URDU(
-        code = "ur",
-        packTitleAr = "ملف اللغة الأردية",
-        languageNameAr = "الأردية",
-        nativeName = "اردو",
-        flag = "🇵🇰",
-        estimatedSizeMb = 2.1f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-ur.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/ur-en.txt"
-    ),
-    HINDI(
-        code = "hi",
-        packTitleAr = "ملف اللغة الهندية",
-        languageNameAr = "الهندية",
-        nativeName = "हिन्दी",
-        flag = "🇮🇳",
-        estimatedSizeMb = 2.2f,
-        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-hi.txt",
-        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/hi-en.txt"
+    CHINESE_SIMPLIFIED(
+        code = "zh-cn",
+        packTitleAr = "ملف الصينية المبسطة",
+        languageNameAr = "الصينية المبسطة",
+        nativeName = "简体中文",
+        flag = "🇨🇳",
+        estimatedSizeMb = 2.8f,
+        primaryUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/en-zh.txt",
+        reverseUrl = "https://dl.fbaipublicfiles.com/arrival/dictionaries/zh-en.txt"
     );
 
     val estimatedSizeLabel: String
@@ -195,6 +85,9 @@ enum class TranslationLanguagePack(
         fun fromCode(code: String?): TranslationLanguagePack? {
             if (code.isNullOrBlank()) return null
             val normalized = code.trim().lowercase(Locale.US)
+            if (normalized == "zh-hans" || normalized == "zh_cn" || normalized == "zh-sg") {
+                return CHINESE_SIMPLIFIED
+            }
             return entries.firstOrNull { it.code == normalized }
         }
     }
@@ -311,7 +204,42 @@ class GoogleTranslationModelManager private constructor(private val appContext: 
     fun downloadLanguage(pack: TranslationLanguagePack) {
         val current = stateByCode[pack.code]
         if (current?.isDownloading == true || isLanguageDownloaded(pack.code)) return
+        scope.launch {
+            downloadLanguageBlocking(pack)
+        }
+    }
 
+    suspend fun downloadAllCoreLanguagesBlocking(
+        onProgress: (Float, String) -> Unit = { _, _ -> }
+    ): List<String> = withContext(Dispatchers.IO) {
+        val packs = TranslationLanguagePack.entries
+        val failed = mutableListOf<String>()
+        val total = packs.size.coerceAtLeast(1)
+        packs.forEachIndexed { idx, pack ->
+            val base = idx.toFloat() / total
+            val span = 1f / total
+            if (isLanguageDownloaded(pack.code)) {
+                onProgress(base + span, "${pack.languageNameAr} جاهزة ✓")
+            } else {
+                val res = downloadLanguageBlocking(pack) { p ->
+                    onProgress(base + p * span, "جارٍ تنزيل ترجمة ${pack.languageNameAr}...")
+                }
+                if (res.isFailure) {
+                    failed.add(pack.languageNameAr)
+                }
+            }
+        }
+        failed
+    }
+
+    suspend fun downloadLanguageBlocking(
+        pack: TranslationLanguagePack,
+        onProgress: (Float) -> Unit = {}
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (isLanguageDownloaded(pack.code)) {
+            onProgress(1f)
+            return@withContext Result.success(Unit)
+        }
         stateByCode[pack.code] = TranslationLanguagePackItem(
             pack = pack,
             state = TranslationPackDownloadState.DOWNLOADING,
@@ -320,26 +248,45 @@ class GoogleTranslationModelManager private constructor(private val appContext: 
         )
         publishState()
 
-        scope.launch {
-            val dir = langDir(pack.code)
-            val primaryTmp = File(dir, "$PRIMARY_DICT_FILE.tmp")
-            val reverseTmp = File(dir, "$REVERSE_DICT_FILE.tmp")
-            val primaryOut = File(dir, PRIMARY_DICT_FILE)
-            val reverseOut = File(dir, REVERSE_DICT_FILE)
+        val dir = langDir(pack.code)
+        val primaryTmp = File(dir, "$PRIMARY_DICT_FILE.tmp")
+        val reverseTmp = File(dir, "$REVERSE_DICT_FILE.tmp")
+        val primaryOut = File(dir, PRIMARY_DICT_FILE)
+        val reverseOut = File(dir, REVERSE_DICT_FILE)
 
-            runCatching {
-                dir.mkdirs()
+        val outcome = runCatching {
+            dir.mkdirs()
+            // Fast zero-duplicate reuse between CHINESE (zh) and CHINESE_SIMPLIFIED (zh-cn)
+            val siblingCode = when (pack) {
+                TranslationLanguagePack.CHINESE_SIMPLIFIED -> TranslationLanguagePack.CHINESE.code
+                TranslationLanguagePack.CHINESE -> TranslationLanguagePack.CHINESE_SIMPLIFIED.code
+                else -> null
+            }
+            val siblingDir = siblingCode?.let { langDir(it) }
+            val siblingPrimary = siblingDir?.let { File(it, PRIMARY_DICT_FILE) }
+            val siblingReverse = siblingDir?.let { File(it, REVERSE_DICT_FILE) }
+
+            if (siblingPrimary != null && siblingPrimary.isFile && siblingPrimary.length() >= 4_096L &&
+                siblingReverse != null && siblingReverse.isFile && siblingReverse.length() >= 4_096L
+            ) {
+                siblingPrimary.copyTo(primaryOut, overwrite = true)
+                siblingReverse.copyTo(reverseOut, overwrite = true)
+                onProgress(0.95f)
+            } else {
                 val hasReverse = !pack.reverseUrl.isNullOrBlank()
                 downloadFile(pack.primaryUrl, primaryTmp) { p ->
                     val scaled = if (hasReverse) p * 0.50f else p * 0.95f
                     updateLanguageProgress(pack, scaled)
+                    onProgress(scaled)
                 }
                 if (primaryTmp.length() < 4_096L) {
                     throw IllegalStateException("ملف اللغة غير مكتمل")
                 }
                 if (hasReverse) {
                     downloadFile(pack.reverseUrl!!, reverseTmp) { p ->
-                        updateLanguageProgress(pack, 0.50f + p * 0.45f)
+                        val scaled = 0.50f + p * 0.45f
+                        updateLanguageProgress(pack, scaled)
+                        onProgress(scaled)
                     }
                     if (reverseTmp.length() < 4_096L) {
                         throw IllegalStateException("ملف الترجمة العكسية غير مكتمل")
@@ -349,32 +296,37 @@ class GoogleTranslationModelManager private constructor(private val appContext: 
                 if (hasReverse) {
                     replaceAtomically(reverseTmp, reverseOut)
                 }
-                File(dir, READY_MARKER).writeText("v1_${pack.code}", Charsets.UTF_8)
-                loadedDicts.remove(pack.code)
-            }.onSuccess {
-                val bytes = directorySizeBytes(dir)
-                stateByCode[pack.code] = TranslationLanguagePackItem(
-                    pack = pack,
-                    state = TranslationPackDownloadState.DOWNLOADED,
-                    progress = 1f,
-                    installedSizeBytes = bytes,
-                    errorMessage = null
-                )
-                publishState()
-            }.onFailure { t ->
-                runCatching { primaryTmp.delete() }
-                runCatching { reverseTmp.delete() }
-                Log.w(TAG, "Failed downloading translation pack for ${pack.code}", t)
-                stateByCode[pack.code] = TranslationLanguagePackItem(
-                    pack = pack,
-                    state = TranslationPackDownloadState.ERROR,
-                    progress = 0f,
-                    installedSizeBytes = 0L,
-                    errorMessage = "تعذر تنزيل ${pack.packTitleAr}، تحقق من الاتصال بالإنترنت"
-                )
-                publishState()
             }
+            File(dir, READY_MARKER).writeText("v1_${pack.code}", Charsets.UTF_8)
+            loadedDicts.remove(pack.code)
+            Unit
         }
+
+        outcome.onSuccess {
+            val bytes = directorySizeBytes(dir)
+            stateByCode[pack.code] = TranslationLanguagePackItem(
+                pack = pack,
+                state = TranslationPackDownloadState.DOWNLOADED,
+                progress = 1f,
+                installedSizeBytes = bytes,
+                errorMessage = null
+            )
+            publishState()
+            onProgress(1f)
+        }.onFailure { t ->
+            runCatching { primaryTmp.delete() }
+            runCatching { reverseTmp.delete() }
+            Log.w(TAG, "Failed downloading translation pack for ${pack.code}", t)
+            stateByCode[pack.code] = TranslationLanguagePackItem(
+                pack = pack,
+                state = TranslationPackDownloadState.ERROR,
+                progress = 0f,
+                installedSizeBytes = 0L,
+                errorMessage = "تعذر تنزيل ${pack.packTitleAr}، تحقق من الاتصال بالإنترنت"
+            )
+            publishState()
+        }
+        outcome
     }
 
     fun deleteLanguage(pack: TranslationLanguagePack) {
@@ -546,8 +498,8 @@ class GoogleTranslationModelManager private constructor(private val appContext: 
         val clean = line.trim()
         if (clean.isEmpty()) return "" to false
 
-        val isSpaceLessSource = sourceCode == "zh" || sourceCode == "ja"
-        val isSpaceLessTarget = targetCode == "zh" || targetCode == "ja"
+        val isSpaceLessSource = sourceCode.startsWith("zh") || sourceCode == "ja"
+        val isSpaceLessTarget = targetCode.startsWith("zh") || targetCode == "ja"
 
         val tokens: List<String> = if (isSpaceLessSource && !clean.contains(' ') && srcToEn != null) {
             segmentSpaceLessText(clean, srcToEn)

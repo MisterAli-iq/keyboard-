@@ -43,6 +43,7 @@ enum class MrCaptureSourceLanguage(
     AUTO("auto", "تلقائي (اكتشاف اللغة)", "تلقائي", "auto-detected source language"),
     ARABIC("ar", "العربية", "العربية", "Arabic"),
     CHINESE("zh", "الصينية", "الصينية", "Chinese"),
+    CHINESE_SIMPLIFIED("zh-cn", "الصينية المبسطة", "صينية مبسطة", "Simplified Chinese"),
     ENGLISH("en", "الإنجليزية", "الإنجليزية", "English"),
     TURKISH("tr", "التركية", "التركية", "Turkish"),
     FRENCH("fr", "الفرنسية", "الفرنسية", "French"),
@@ -59,8 +60,11 @@ enum class MrCaptureSourceLanguage(
     KURDISH("ku", "الكردية", "الكردية", "Kurdish (Sorani)");
 
     companion object {
-        fun fromCode(code: String?): MrCaptureSourceLanguage =
-            entries.firstOrNull { it.code == code } ?: AUTO
+        fun fromCode(code: String?): MrCaptureSourceLanguage {
+            val norm = code?.trim()?.lowercase()
+            if (norm == "zh-hans" || norm == "zh_cn" || norm == "zh-sg") return CHINESE_SIMPLIFIED
+            return entries.firstOrNull { it.code == norm } ?: AUTO
+        }
     }
 }
 
@@ -72,6 +76,7 @@ enum class MrCaptureTargetLanguage(
 ) {
     ARABIC("ar", "العربية", "العربية", "Arabic"),
     CHINESE("zh", "الصينية", "الصينية", "Chinese"),
+    CHINESE_SIMPLIFIED("zh-cn", "الصينية المبسطة", "صينية مبسطة", "Simplified Chinese"),
     ENGLISH("en", "الإنجليزية", "الإنجليزية", "English"),
     AUTO_AR_EN("auto_ar_en", "تلقائي (عربي ⇄ إنجليزي)", "تلقائي", "Arabic if source is non-Arabic, or English if source is Arabic"),
     TURKISH("tr", "التركية", "التركية", "Turkish"),
@@ -89,8 +94,11 @@ enum class MrCaptureTargetLanguage(
     KURDISH("ku", "الكردية", "الكردية", "Kurdish (Sorani)");
 
     companion object {
-        fun fromCode(code: String?): MrCaptureTargetLanguage =
-            entries.firstOrNull { it.code == code } ?: ARABIC
+        fun fromCode(code: String?): MrCaptureTargetLanguage {
+            val norm = code?.trim()?.lowercase()
+            if (norm == "zh-hans" || norm == "zh_cn" || norm == "zh-sg") return CHINESE_SIMPLIFIED
+            return entries.firstOrNull { it.code == norm } ?: ARABIC
+        }
     }
 }
 

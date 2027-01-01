@@ -1,6 +1,8 @@
 package com.example.engine
 
 import android.util.Log
+import com.example.data.ai.PersonalGeminiClient
+import com.example.data.ai.PersonalGeminiConfig
 import com.example.data.preferences.KeyboardLanguage
 import com.example.data.repository.ArabicNormalizer
 import com.google.firebase.Firebase
@@ -156,25 +158,40 @@ class AiSuggestionEngine {
         )
 
         return try {
-            val firstModel = if (deepMode) primaryModel else fastFallbackModel
-            val secondModel = if (deepMode) fastFallbackModel else primaryModel
-            val firstTimeout = if (deepMode) PRIMARY_TIMEOUT_MS else LIVE_PRIMARY_TIMEOUT_MS
-            val secondTimeout = if (deepMode) FALLBACK_TIMEOUT_MS else LIVE_FALLBACK_TIMEOUT_MS
+            val personalKey = PersonalGeminiConfig.getApiKey()
+            val rawJson = if (personalKey.isNotBlank()) {
+                PersonalGeminiClient.generateContent(
+                    apiKey = personalKey,
+                    prompt = prompt + "\n\nReturn ONLY JSON: {\"suggestions\":[{\"text\":\"...\",\"kind\":\"next\"}]}",
+                    systemInstruction = "Ultra-smart Arabic & English keyboard autocomplete engine. Suggest 2 to 4 natural next words or short continuations (1-3 words max) after the user's text. Return ONLY JSON {\"suggestions\":[{\"text\":\"...\",\"kind\":\"next\"}]}.",
+                    bitmap = null,
+                    expectJson = true,
+                    temperature = 0.35f,
+                    maxOutputTokens = 512,
+                    primaryTimeoutMs = if (deepMode) PRIMARY_TIMEOUT_MS else LIVE_PRIMARY_TIMEOUT_MS,
+                    fallbackTimeoutMs = if (deepMode) FALLBACK_TIMEOUT_MS else LIVE_FALLBACK_TIMEOUT_MS
+                )
+            } else {
+                val firstModel = if (deepMode) primaryModel else fastFallbackModel
+                val secondModel = if (deepMode) fastFallbackModel else primaryModel
+                val firstTimeout = if (deepMode) PRIMARY_TIMEOUT_MS else LIVE_PRIMARY_TIMEOUT_MS
+                val secondTimeout = if (deepMode) FALLBACK_TIMEOUT_MS else LIVE_FALLBACK_TIMEOUT_MS
 
-            val rawJson = runWithFallback(
-                first = firstModel,
-                second = secondModel,
-                firstTimeoutMs = firstTimeout,
-                secondTimeoutMs = secondTimeout
-            ) { model ->
-                val buffer = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        buffer.append(delta)
+                runWithFallback(
+                    first = firstModel,
+                    second = secondModel,
+                    firstTimeoutMs = firstTimeout,
+                    secondTimeoutMs = secondTimeout
+                ) { model ->
+                    val buffer = StringBuilder()
+                    model.generateContentStream(prompt).collect { chunk ->
+                        val delta = chunk.text
+                        if (!delta.isNullOrEmpty()) {
+                            buffer.append(delta)
+                        }
                     }
+                    buffer.toString()
                 }
-                buffer.toString()
             }
 
             if (rawJson.isBlank()) {
@@ -209,14 +226,13 @@ class AiSuggestionEngine {
             if (!currentCoroutineContext().isActive || AiProofreadEngine.isCancellationThrowable(t)) {
                 throw CancellationException("AI suggestion request cancelled", t)
             }
-            Log.w(TAG, "Firebase AI suggestion generation failed", t)
-            val msg = t.localizedMessage?.trim().orEmpty()
+            Log.w(TAG, "AI suggestion generation failed", t)
             AiSuggestionResult.Error(
-                message = if (msg.isNotBlank() && !msg.equals("Something unexpected happened.", ignoreCase = true)) {
-                    msg
-                } else {
-                    "تعذّر الحصول على اقتراحات الذكاء الاصطناعي."
-                }
+                message = PersonalGeminiClient.diagnoseArabicError(
+                    t = t,
+                    fallbackAr = "تعذّر الحصول على اقتراحات الذكاء الاصطناعي.",
+                    includeKeyHint = true
+                )
             )
         }
     }

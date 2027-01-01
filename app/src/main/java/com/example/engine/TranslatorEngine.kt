@@ -301,6 +301,32 @@ class TranslatorEngine(private val appContext: Context? = null) {
     }
 
     private suspend fun runStreamingWithFallback(prompt: String): String? {
+        val personalKey = com.example.data.ai.PersonalGeminiConfig.getApiKey(appContext)
+        if (personalKey.isNotBlank()) {
+            return try {
+                com.example.data.ai.PersonalGeminiClient.generateContent(
+                    apiKey = personalKey,
+                    prompt = prompt,
+                    systemInstruction = "Ultra-fast accurate bilingual translator between Arabic (including Iraqi, Gulf, Egyptian, Levantine dialects) and English. Return ONLY the translated text.",
+                    bitmap = null,
+                    expectJson = false,
+                    temperature = 0.1f,
+                    maxOutputTokens = 1024,
+                    primaryTimeoutMs = FAST_PRIMARY_TIMEOUT_MS + 3_000L,
+                    fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+                ).takeIf { it.isNotBlank() }
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    null
+                } else {
+                    throw e
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Personal key translator failed", t)
+                null
+            }
+        }
         try {
             val primaryText = withTimeout(FAST_PRIMARY_TIMEOUT_MS) {
                 streamModelText(fastNeuralTranslator, prompt)

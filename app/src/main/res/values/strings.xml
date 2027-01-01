@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mr. Keyboard</string>
-    <string name="ime_service_label">Mr. Keyboard</string>
-    <string name="subtype_arabic">العربية (Mr. Keyboard)</string>
-    <string name="subtype_english">English (Mr. Keyboard)</string>
+    <string name="ime_service_label">✪Mister Ali لوحة مفاتيح</string>
+    <string name="subtype_arabic">العربية (✪Mister Ali لوحة مفاتيح)</string>
+    <string name="subtype_english">English (✪Mister Ali لوحة مفاتيح)</string>
     <string name="developer_credit">✪Mister Ali</string>
     <string name="mr_qs_tile_label">ترجمة Mr</string>
     <string name="mr_accessibility_capture_label">ترجمة Mr العائمة (إذن دائم)</string>

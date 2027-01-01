@@ -665,4 +665,149 @@ class AiSmartReplyFeatureTest {
         assertEquals(768, AiSmartReplyEngine.resolveVisionMaxSidePx(hasVisibleText = true))
         assertEquals(960, AiSmartReplyEngine.resolveVisionMaxSidePx(hasVisibleText = false))
     }
+
+    @Test
+    fun `PersonalGeminiConfig, transparent Arabic diagnostics, and Settings card work reliably`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.example.data.ai.PersonalGeminiConfig.resetForTests()
+        com.example.data.ai.PersonalGeminiConfig.clearApiKey(context)
+
+        // 1. Default state has no personal key (automatic Firebase AI mode)
+        assertEquals(false, com.example.data.ai.PersonalGeminiConfig.hasPersonalApiKey(context))
+
+        // 2. Transparent Arabic diagnostics expose real causes clearly
+        val appCheckDiag = com.example.data.ai.PersonalGeminiClient.diagnoseArabicError(
+            t = IllegalStateException("Firebase AppCheck token failed: HTTP 403 PERMISSION_DENIED"),
+            fallbackAr = "تعذّر فهم المحادثة واقتراح الردود."
+        )
+        assertTrue(appCheckDiag.contains("App Check"))
+        assertTrue(appCheckDiag.contains("مفتاح Gemini"))
+
+        val regionDiag = com.example.data.ai.PersonalGeminiClient.diagnoseArabicError(
+            t = com.example.data.ai.PersonalGeminiHttpException(
+                statusCode = 400,
+                apiStatus = "FAILED_PRECONDITION",
+                apiMessage = "User location is not supported for the API use."
+            ),
+            fallbackAr = "تعذّر فهم المحادثة"
+        )
+        assertTrue(regionDiag.contains("VPN"))
+
+        val badKeyDiag = com.example.data.ai.PersonalGeminiClient.diagnoseArabicError(
+            t = com.example.data.ai.PersonalGeminiHttpException(
+                statusCode = 400,
+                apiStatus = "INVALID_ARGUMENT",
+                apiMessage = "API key not valid. Please pass a valid API key."
+            ),
+            fallbackAr = "تعذّر فهم المحادثة"
+        )
+        assertTrue(badKeyDiag.contains("غير صالح"))
+
+        // 3. Response JSON parser extracts text cleanly
+        val extracted = com.example.data.ai.PersonalGeminiClient.extractTextFromResponse(
+            """{"candidates":[{"content":{"parts":[{"text":"متصل"}]}}]}"""
+        )
+        assertEquals("متصل", extracted)
+
+        // 4. Personal key save, mask, and clear via config & Compose card
+        com.example.data.ai.PersonalGeminiConfig.setApiKey(context, "AIzaSyTestFakeKey1234567890")
+        assertTrue(com.example.data.ai.PersonalGeminiConfig.hasPersonalApiKey(context))
+        assertEquals("AIzaSy••••••7890", com.example.data.ai.PersonalGeminiConfig.maskedKeyPreview(context))
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                com.example.ui.screens.PersonalGeminiConnectionCard()
+            }
+        }
+        composeTestRule.onNodeWithTag("card_personal_gemini_connection").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_test_gemini_connection").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("btn_clear_gemini_key").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(false, com.example.data.ai.PersonalGeminiConfig.hasPersonalApiKey(context))
+    }
+
+    @Test
+    fun `long pressing 123 key shows Cancel, Keyboard Picker, and Settings popup and IME picker label matches requested name`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals("✪Mister Ali لوحة مفاتيح", context.getString(R.string.ime_service_label))
+
+        var pickerClicks = 0
+        var settingsClicks = 0
+
+        composeTestRule.setContent {
+            MrKeyboardTheme {
+                ImeKeyboardPanel(
+                    settings = KeyboardSettings(
+                        activeLanguage = KeyboardLanguage.ARABIC,
+                        showNumberRow = true,
+                        showTopBar = true
+                    ),
+                    suggestions = emptyList(),
+                    clipboardItems = emptyList(),
+                    imeActionLabel = "",
+                    arabicInkModelState = InkModelState.READY,
+                    englishInkModelState = InkModelState.READY,
+                    hasActiveComposingWord = false,
+                    isPreviewMode = true,
+                    callbacks = ImeActionCallbacks(
+                        onKeyText = {},
+                        onBackspace = {},
+                        onSpace = {},
+                        onEnter = {},
+                        onToggleLanguage = {},
+                        onPickSuggestion = {},
+                        onInsertEmoji = {},
+                        onInsertClipboardItem = {},
+                        onCopyClipboardAgain = {},
+                        onTogglePinClipboard = {},
+                        onDeleteClipboard = {},
+                        onClearUnpinnedClipboard = {},
+                        onRecognizeHandwriting = { _, _ -> emptyList<String>() to false },
+                        onDownloadInkModel = {},
+                        onSwitchHandwritingMode = {},
+                        onOpenSettings = { settingsClicks += 1 },
+                        onShowKeyboardPicker = { pickerClicks += 1 }
+                    )
+                )
+            }
+        }
+
+        // Long press ؟123 key without sliding -> 3-button popup stays visible for tap
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { down(center) }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { up() }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("symbols_quick_actions_popup").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_cancel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_keyboard_picker").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("symbols_quick_settings").assertIsDisplayed()
+
+        // 1. Tap Cancel (X) -> dismisses popup cleanly without triggering picker/settings
+        composeTestRule.onNodeWithTag("symbols_quick_cancel").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onAllNodesWithTag("symbols_quick_actions_popup").assertCountEquals(0)
+        assertEquals(0, pickerClicks)
+        assertEquals(0, settingsClicks)
+
+        // 2. Long press again and tap Keyboard Picker
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { down(center) }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { up() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("symbols_quick_keyboard_picker").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, pickerClicks)
+        composeTestRule.onAllNodesWithTag("symbols_quick_actions_popup").assertCountEquals(0)
+
+        // 3. Long press again and tap Keyboard Settings
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { down(center) }
+        composeTestRule.mainClock.advanceTimeBy(600L)
+        composeTestRule.onNodeWithTag("key_symbols").performTouchInput { up() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("symbols_quick_settings").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, settingsClicks)
+        composeTestRule.onAllNodesWithTag("symbols_quick_actions_popup").assertCountEquals(0)
+    }
 }

@@ -5636,16 +5636,18 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `unified optional translation language packs include Arabic Chinese English and major languages with collapsible UI`() {
-        // 1. Verify catalog order: Arabic, Chinese, English first + 12 major languages (15 total)
+    fun `unified optional add-on pack bundles only Arabic English Chinese Simplified Chinese with all extra app features`() {
+        // 1. Verify catalog has ONLY the 4 requested translation languages
         val packs = com.example.engine.TranslationLanguagePack.entries
-        assertEquals(15, packs.size)
+        assertEquals(4, packs.size)
         assertEquals("ar", packs[0].code)
         assertEquals("ملف اللغة العربية", packs[0].packTitleAr)
-        assertEquals("zh", packs[1].code)
-        assertEquals("ملف اللغة الصينية", packs[1].packTitleAr)
-        assertEquals("en", packs[2].code)
-        assertEquals("ملف اللغة الإنجليزية", packs[2].packTitleAr)
+        assertEquals("en", packs[1].code)
+        assertEquals("ملف اللغة الإنجليزية", packs[1].packTitleAr)
+        assertEquals("zh", packs[2].code)
+        assertEquals("ملف اللغة الصينية", packs[2].packTitleAr)
+        assertEquals("zh-cn", packs[3].code)
+        assertEquals("ملف الصينية المبسطة", packs[3].packTitleAr)
 
         // 2. Every translation pack code is shared with floating lens source & target languages
         packs.forEach { pack ->
@@ -5663,12 +5665,8 @@ class ExampleRobolectricTest {
         assertEquals("ar", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("مرحبا بالعالم"))
         assertEquals("zh", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("你好世界"))
         assertEquals("en", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("Hello world"))
-        assertEquals("ru", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("Привет мир"))
-        assertEquals("ja", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("こんにちは世界"))
-        assertEquals("ko", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("안녕하세요"))
-        assertEquals("hi", com.example.engine.GoogleTranslationModelManager.detectLanguageCode("नमस्ते दुनिया"))
 
-        // 4. Verify downloads are strictly OPTIONAL (not auto-forced on launch)
+        // 4. Verify unified add-on pack is strictly OPTIONAL (not auto-forced on launch)
         val context = ApplicationProvider.getApplicationContext<Context>()
         val extraManager = com.example.engine.ExtraPackManager.getInstance(context)
         extraManager.deleteAllPacks()
@@ -5687,51 +5685,54 @@ class ExampleRobolectricTest {
             enToLangLines = "hello 你好\nworld 世界\n",
             langToEnLines = "你好 hello\n世界 world\n"
         )
+        langManager.installDictionaryForTesting(
+            pack = com.example.engine.TranslationLanguagePack.CHINESE_SIMPLIFIED,
+            enToLangLines = "hello 你好\nworld 世界\n",
+            langToEnLines = "你好 hello\n世界 world\n"
+        )
         assertTrue(langManager.isPairDownloaded("zh", "ar"))
+        assertTrue(langManager.isPairDownloaded("zh-cn", "ar"))
         val offlineZhToAr = kotlinx.coroutines.runBlocking {
             langManager.translateOfflineWithGoogleModel("你好世界", sourceCode = "auto", targetCode = "ar")
         }
         assertEquals("مرحبا العالم", offlineZhToAr)
+        val offlineZhCnToAr = kotlinx.coroutines.runBlocking {
+            langManager.translateOfflineWithGoogleModel("你好世界", sourceCode = "zh-cn", targetCode = "ar")
+        }
+        assertEquals("مرحبا العالم", offlineZhCnToAr)
         langManager.deleteAllLanguages()
         assertFalse(langManager.isLanguageDownloaded("zh"))
 
-        // 6. Verify Collapsible Downloads Center UI starts collapsed ("مطوية"), expands on tap, and wires per-language downloads
-        var downloadedPack: com.example.engine.TranslationLanguagePack? = null
-        var downloadedEmoji = false
+        // 6. Verify Single Unified Optional Add-On Card ("ملف الإضافات الشامل") with one download button and collapsed contents preview
+        var downloadedUnifiedPack = false
         val items = com.example.engine.GoogleTranslationModelManager.defaultPackItems()
         composeTestRule.setContent {
-            com.example.ui.screens.ExtraDownloadsCenterCard(
-                extraPackStatus = com.example.engine.ExtraPackStatus(),
-                translationLanguagePacks = items,
-                onDownloadTranslationLanguage = { downloadedPack = it },
-                onDownloadIosEmoji = { downloadedEmoji = true }
-            )
+            androidx.compose.foundation.lazy.LazyColumn {
+                item {
+                    com.example.ui.screens.ExtraDownloadsCenterCard(
+                        extraPackStatus = com.example.engine.ExtraPackStatus(),
+                        translationLanguagePacks = items,
+                        onDownloadAll = { downloadedUnifiedPack = true }
+                    )
+                }
+            }
         }
 
-        // Translation list starts collapsed ("مطوية")
-        composeTestRule.onAllNodesWithTag("translation_packs_list").assertCountEquals(0)
-        composeTestRule.onNodeWithTag("btn_toggle_translation_packs").assertIsDisplayed().performClick()
+        // Single download button triggers unified download for all 4 languages + all extra features
+        composeTestRule.onNodeWithTag("btn_download_all_extra_packs").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(downloadedUnifiedPack)
+
+        // Details preview starts collapsed and expands on tap showing all 4 languages
+        composeTestRule.onAllNodesWithTag("unified_pack_details_list").assertCountEquals(0)
+        composeTestRule.onNodeWithTag("btn_toggle_pack_details").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
-        // Expanded list shows Arabic, Chinese, English language packs and allows individual download
-        composeTestRule.onNodeWithTag("translation_packs_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("row_trans_lang_ar").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("row_trans_lang_zh").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("row_trans_lang_en").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("btn_dl_trans_lang_zh").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(com.example.engine.TranslationLanguagePack.CHINESE, downloadedPack)
-
-        // Collapse translation list, then expand feature packs accordion and test individual optional download
-        composeTestRule.onNodeWithTag("btn_toggle_translation_packs").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onAllNodesWithTag("feature_packs_list").assertCountEquals(0)
-        composeTestRule.onNodeWithTag("btn_toggle_feature_packs").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feature_packs_list").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("btn_pack_ios_emoji").performClick()
-        composeTestRule.waitForIdle()
-        assertTrue(downloadedEmoji)
+        composeTestRule.onNodeWithTag("unified_pack_details_list").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("row_trans_lang_ar").assertExists()
+        composeTestRule.onNodeWithTag("row_trans_lang_en").assertExists()
+        composeTestRule.onNodeWithTag("row_trans_lang_zh").assertExists()
+        composeTestRule.onNodeWithTag("row_trans_lang_zh-cn").assertExists()
     }
 
     @Test

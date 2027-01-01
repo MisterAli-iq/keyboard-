@@ -503,6 +503,7 @@ fun ImeKeyboardPanel(
     var showSymbolsQuickPopup by remember(sessionResetToken) { mutableStateOf(false) }
     var symbolsQuickAnchorBounds by remember(sessionResetToken) { mutableStateOf<Rect?>(null) }
     var symbolsQuickSelectedIndex by remember(sessionResetToken) { mutableIntStateOf(0) }
+    var symbolsQuickDidSlide by remember(sessionResetToken) { mutableStateOf(false) }
 
     var showEnterQuickPopup by remember(sessionResetToken) { mutableStateOf(false) }
     var enterQuickAnchorBounds by remember(sessionResetToken) { mutableStateOf<Rect?>(null) }
@@ -710,17 +711,17 @@ fun ImeKeyboardPanel(
         dismissAllFloatingPopups()
         val bounds = resolveAnchorInRoot(anchorCoords)
         symbolsQuickAnchorBounds = bounds
-        symbolsQuickSelectedIndex = SymbolsQuickPopupMetrics.resolveSelectedIndex(
-            anchorBounds = bounds,
-            containerWidthPx = imeContentCoordsRef.value?.size?.width ?: 0,
-            totalDxPx = 0f,
-            density = imeDensityVal
-        )
+        symbolsQuickDidSlide = false
+        symbolsQuickSelectedIndex = 0
         showSymbolsQuickPopup = true
     }
 
     fun dragSymbolsQuickPopup(totalDxPx: Float, totalDyPx: Float) {
         if (!showSymbolsQuickPopup) return
+        val slideThresholdPx = 14f * imeDensityVal
+        if (abs(totalDxPx) >= slideThresholdPx || abs(totalDyPx) >= slideThresholdPx) {
+            symbolsQuickDidSlide = true
+        }
         symbolsQuickSelectedIndex = SymbolsQuickPopupMetrics.resolveSelectedIndex(
             anchorBounds = symbolsQuickAnchorBounds,
             containerWidthPx = imeContentCoordsRef.value?.size?.width ?: 0,
@@ -733,51 +734,36 @@ fun ImeKeyboardPanel(
     fun executeSymbolsQuickAction(action: SymbolsQuickAction) {
         showSymbolsQuickPopup = false
         symbolsQuickAnchorBounds = null
+        symbolsQuickDidSlide = false
         when (action) {
+            SymbolsQuickAction.CANCEL -> {
+                // Simply dismiss the popup
+            }
             SymbolsQuickAction.KEYBOARD_PICKER -> {
                 callbacks.onShowKeyboardPicker()
             }
             SymbolsQuickAction.SETTINGS -> {
                 callbacks.onOpenSettings()
             }
-            SymbolsQuickAction.TOGGLE_TOOLBAR -> {
-                val next = !settings.showTopBar
-                callbacks.onSetShowTopBar(next)
-                showTransientHudFeedback(if (next) "✓ تم إظهار شريط الأدوات" else "✓ تم إخفاء شريط الأدوات")
-            }
-            SymbolsQuickAction.TOGGLE_NUMBERS -> {
-                val next = !settings.showNumberRow
-                callbacks.onSetShowNumberRow(next)
-                showTransientHudFeedback(if (next) "✓ تم إظهار صف الأرقام" else "✓ تم إخفاء صف الأرقام")
-            }
-            SymbolsQuickAction.TOGGLE_ALL -> {
-                val hideAll = settings.showTopBar || settings.showNumberRow
-                val nextVisible = !hideAll
-                callbacks.onSetShowTopBar(nextVisible)
-                callbacks.onSetShowNumberRow(nextVisible)
-                showTransientHudFeedback(
-                    if (nextVisible) "✓ تم إظهار الشريط وصف الأرقام"
-                    else "✓ تم إخفاء الشريط وصف الأرقام"
-                )
-            }
         }
     }
 
     fun releaseSymbolsQuickPopup(commit: Boolean) {
-        if (commit && showSymbolsQuickPopup) {
-            if (symbolsQuickSelectedIndex < 0) {
-                showSymbolsQuickPopup = false
-                symbolsQuickAnchorBounds = null
-            } else {
-                val chosen = SymbolsQuickPopupMetrics.orderedActions.getOrElse(symbolsQuickSelectedIndex) {
-                    SymbolsQuickAction.KEYBOARD_PICKER
-                }
-                executeSymbolsQuickAction(chosen)
-            }
-        } else {
+        if (!showSymbolsQuickPopup) return
+        if (!commit) {
             showSymbolsQuickPopup = false
             symbolsQuickAnchorBounds = null
+            symbolsQuickDidSlide = false
+            return
         }
+        // If user long-pressed and lifted without sliding, keep the 3 buttons visible so they can tap one!
+        if (!symbolsQuickDidSlide) {
+            return
+        }
+        val chosen = SymbolsQuickPopupMetrics.orderedActions.getOrElse(symbolsQuickSelectedIndex) {
+            SymbolsQuickAction.CANCEL
+        }
+        executeSymbolsQuickAction(chosen)
     }
 
     fun startEnterQuickPopup(anchorCoords: LayoutCoordinates?) {
@@ -2616,6 +2602,17 @@ fun ImeKeyboardPanel(
                         .align(Alignment.TopEnd)
                         .padding(top = topUtilityBarHeightDp + 4.dp, end = 12.dp)
                         .zIndex(36f)
+                )
+            }
+
+            if (showSymbolsQuickPopup) {
+                SymbolsQuickActionsPopup(
+                    anchorBounds = symbolsQuickAnchorBounds,
+                    containerWidthPx = imeContentCoordsRef.value?.size?.width ?: 0,
+                    containerHeightPx = imeContentCoordsRef.value?.size?.height ?: 0,
+                    selectedIndex = symbolsQuickSelectedIndex,
+                    palette = effectivePalette,
+                    onSelectAction = { action -> executeSymbolsQuickAction(action) }
                 )
             }
 
@@ -6362,6 +6359,7 @@ private fun KeyboardKeyButton(
         key.altChars.isNotEmpty() ||
             key.type == KeyType.CLIPBOARD ||
             key.type == KeyType.EMOJI ||
+            key.type == KeyType.SYMBOLS ||
             (key.type == KeyType.CHAR && key.label == "ظ") -> 2
         key.type == KeyType.AI_PROOFREAD -> 4
         else -> 3
