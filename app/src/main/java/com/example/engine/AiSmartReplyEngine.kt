@@ -288,7 +288,7 @@ class AiSmartReplyEngine internal constructor(
                     if (localResult != null) return localResult
                     localFailureReason = failReason
                 } else {
-                    localFailureReason = "لم يُقرأ نص من الشاشة — فعّل خدمة قراءة الشاشة (إمكانية الوصول) للعمل محلياً بدون نت."
+                    localFailureReason = "لم يُقرأ نص من الشاشة — فعّل «Mr. Keyboard — قراءة الشاشة والترجمة (إذن دائم)» من إمكانية الوصول للعمل محلياً بدون نت."
                 }
             }
             if (mode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY) {

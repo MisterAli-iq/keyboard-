@@ -1570,7 +1570,8 @@ fun FormatImePanel(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(8.dp))
                             .background(palette.normalKeyColor)
-                            .clickable { callbacks.onMoveCursor(-1, 0) },
+                            .clickable { callbacks.onMoveCursor(1, 0) }
+                            .testTag("format_panel_cursor_left"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "يسار", tint = palette.keyTextColor)
@@ -1581,7 +1582,8 @@ fun FormatImePanel(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(8.dp))
                             .background(palette.normalKeyColor)
-                            .clickable { callbacks.onMoveCursor(1, 0) },
+                            .clickable { callbacks.onMoveCursor(-1, 0) }
+                            .testTag("format_panel_cursor_right"),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "يمين", tint = palette.keyTextColor)
@@ -1668,7 +1670,10 @@ fun FormatImePanel(
         val maxPullPx = with(density) { 44.dp.toPx() }
         val triggerThresholdPx = with(density) { 24.dp.toPx() }
         var spaceReturnDragPx by remember { mutableFloatStateOf(0f) }
+        var spaceReturnPressed by remember { mutableStateOf(false) }
         val returnThresholdReached = abs(spaceReturnDragPx) >= triggerThresholdPx
+        val currentOnBackToKeys by androidx.compose.runtime.rememberUpdatedState(onBackToKeys)
+        val currentOnSpace by androidx.compose.runtime.rememberUpdatedState(callbacks.onSpace)
 
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
@@ -1692,10 +1697,10 @@ fun FormatImePanel(
                         }
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (returnThresholdReached) {
-                                palette.accentColor.copy(alpha = 0.24f)
-                            } else {
-                                palette.normalKeyColor
+                            when {
+                                returnThresholdReached -> palette.accentColor.copy(alpha = 0.24f)
+                                spaceReturnPressed -> palette.specialKeyColor
+                                else -> palette.normalKeyColor
                             }
                         )
                         .border(
@@ -1707,13 +1712,15 @@ fun FormatImePanel(
                             },
                             shape = RoundedCornerShape(8.dp)
                         )
-                        .pointerInput(onBackToKeys) {
+                        .pointerInput(Unit) {
                             val touchSlopPx = viewConfiguration.touchSlop.coerceAtLeast(8f)
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                spaceReturnPressed = true
                                 val downPos = down.position
                                 var totalDy = 0f
                                 var isPulling = false
+                                var completedCleanly = false
                                 try {
                                     while (true) {
                                         val event = awaitPointerEvent()
@@ -1729,11 +1736,18 @@ fun FormatImePanel(
                                             spaceReturnDragPx = totalDy.coerceIn(-maxPullPx, maxPullPx * 0.45f)
                                         }
                                     }
+                                    completedCleanly = true
                                     if (isPulling && abs(totalDy) >= triggerThresholdPx) {
-                                        onBackToKeys()
+                                        currentOnBackToKeys()
+                                    } else {
+                                        currentOnSpace()
                                     }
                                 } finally {
+                                    spaceReturnPressed = false
                                     spaceReturnDragPx = 0f
+                                    if (!completedCleanly) {
+                                        // Gesture cancelled by system/parent — do not insert accidental space
+                                    }
                                 }
                             }
                         }

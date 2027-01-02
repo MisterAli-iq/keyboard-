@@ -3306,12 +3306,17 @@ class MrKeyboardService :
         if (executionMode == com.example.data.preferences.AiExecutionMode.LOCAL_ONLY &&
             !MrScreenCaptureAccessibilityService.isReady()
         ) {
-            val msg = "الوضع المحلي يحتاج تفعيل «خدمة قراءة الشاشة (إمكانية الوصول)» من الإعدادات."
+            val enabledButDisconnected = MrScreenCaptureAccessibilityService.isEnabledInSettings(applicationContext)
+            val msg = if (enabledButDisconnected) {
+                "خدمة «Mr. Keyboard — قراءة الشاشة والترجمة» مفعّلة لكن غير متصلة — أطفئها ثم أعد تشغيلها من إمكانية الوصول."
+            } else {
+                "الوضع المحلي يحتاج تفعيل «Mr. Keyboard — قراءة الشاشة والترجمة (إذن دائم)» من إمكانية الوصول."
+            }
             aiProofreadUiState.value = aiProofreadUiState.value.copy(
                 mode = AiOverlayMode.SMART_REPLY,
                 isScanningScreen = false,
                 isLoadingAlternatives = false,
-                showAlternativesWindow = openOverlayWhenDone,
+                showAlternativesWindow = true,
                 alternativesError = msg
             )
             showTemporaryAiStatus(msg)
@@ -3389,10 +3394,11 @@ class MrKeyboardService :
                     } else {
                         SmartReplyScanFlashOverlay.stopWithFadeOut()
                         aiThinkingState.value = false
-                        val timeoutMsg = "لم تستجب خدمة تصوير الشاشة — فعّل إمكانية الوصول من الإعدادات أو حاول مجدداً."
+                        val timeoutMsg = "لم تستجب خدمة تصوير الشاشة — فعّل «Mr. Keyboard — قراءة الشاشة والترجمة (إذن دائم)» من إمكانية الوصول أو حاول مجدداً."
                         aiProofreadUiState.value = aiProofreadUiState.value.copy(
                             isScanningScreen = false,
                             isLoadingAlternatives = false,
+                            showAlternativesWindow = true,
                             alternativesError = timeoutMsg
                         )
                         showTemporaryAiStatus(timeoutMsg)

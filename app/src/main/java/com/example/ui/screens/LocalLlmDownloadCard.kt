@@ -232,7 +232,23 @@ fun LocalLlmDownloadCard(
                 }
             }
 
-            // Dual model selector: Full (1.49 GB) vs Lite (585 MB)
+            // Dual model selector: Full (1.49 GB) vs Lite (585 MB) with real device RAM recommendation
+            val localContext = androidx.compose.ui.platform.LocalContext.current
+            val totalRamGb = remember(localContext) {
+                runCatching {
+                    val am = localContext.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+                    val info = android.app.ActivityManager.MemoryInfo()
+                    am?.getMemoryInfo(info)
+                    if (info.totalMem > 0L) (info.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)).roundToInt() else 0
+                }.getOrDefault(0)
+            }
+            val recommendedVariant = remember(totalRamGb) {
+                if (totalRamGb in 1..5) {
+                    LocalLlmModelVariant.LITE_QWEN3_0_6B
+                } else {
+                    LocalLlmModelVariant.FULL_QWEN25_1_5B
+                }
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -240,14 +256,17 @@ fun LocalLlmDownloadCard(
                 LocalLlmModelVariant.entries.forEach { variant ->
                     val selected = status.selectedVariant == variant
                     val installed = status.installedVariants.contains(variant)
+                    val isRecommended = totalRamGb > 0 && variant == recommendedVariant
                     FilterChip(
                         selected = selected,
                         onClick = { onSelectVariant(variant) },
                         label = {
+                            val prefix = if (installed) "✓ " else ""
+                            val suffix = if (isRecommended && !installed) " • موصى به" else ""
                             Text(
-                                text = if (installed) "✓ ${variant.shortLabelAr}" else variant.shortLabelAr,
+                                text = "$prefix${variant.shortLabelAr}$suffix",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                fontWeight = if (selected || isRecommended) FontWeight.Bold else FontWeight.Medium
                             )
                         },
                         modifier = Modifier
@@ -257,8 +276,13 @@ fun LocalLlmDownloadCard(
                 }
             }
 
+            val ramLine = if (totalRamGb > 0) {
+                "ذاكرة جهازك: ${totalRamGb} GB — نوصي بـ «${recommendedVariant.shortLabelAr}». "
+            } else {
+                ""
+            }
             Text(
-                text = "ملف مستقل عن «ملف الإضافات الشامل». النسخة الكاملة (1.49 GB، ${LocalLlmModelVariant.FULL_QWEN25_1_5B.recommendedRamAr}) للردود والدردشة، والنسخة الخفيفة (585 MB، ${LocalLlmModelVariant.LITE_QWEN3_0_6B.recommendedRamAr}) للتصحيح السريع. يعملان بدون نت أو مفاتيح.",
+                text = "${ramLine}النسخة الكاملة (1.49 GB، ${LocalLlmModelVariant.FULL_QWEN25_1_5B.recommendedRamAr}) للردود والدردشة، والنسخة الخفيفة (585 MB، ${LocalLlmModelVariant.LITE_QWEN3_0_6B.recommendedRamAr}) للتصحيح السريع. يعملان بدون نت أو مفاتيح.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -413,6 +437,9 @@ fun LocalLlmDownloadCard(
                     Text("حذف ${status.modelName} (${status.totalFormatted})")
                 }
             }
+
+            // Always-visible live Accessibility permission status for local smart-reply screen reading
+            ScreenReadPermissionStatusCard(testTagPrefix = "local_llm_screen_perm")
 
             // Collapsible interactive Local AI Tools drawer (rewrite styles + 2-line summarizer + contextual translate)
             Surface(

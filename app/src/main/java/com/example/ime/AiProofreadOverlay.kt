@@ -517,6 +517,11 @@ fun AiProofreadAlternativesOverlay(
                         }
 
                         state.alternativesError != null && state.alternatives.isEmpty() -> {
+                            val errText = state.alternativesError
+                            val needsAccessibilityAction = errText.contains("إمكانية الوصول") ||
+                                errText.contains("قراءة الشاشة") ||
+                                errText.contains("تصوير الشاشة")
+                            val context = androidx.compose.ui.platform.LocalContext.current
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -527,17 +532,88 @@ fun AiProofreadAlternativesOverlay(
                                 verticalArrangement = Arrangement.Center
                             ) {
                                 Text(
-                                    text = state.alternativesError,
+                                    text = errText,
                                     color = Color(0xFFFF8A80),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontFamily = titleFont,
                                     textAlign = TextAlign.Center
                                 )
+                                if (needsAccessibilityAction) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        com.example.overlay.MrScreenCaptureAccessibilityService
+                                                            .buildOpenAccessibilitySettingsIntent(context)
+                                                    )
+                                                }
+                                            },
+                                            color = palette.accentColor,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_ai_alt_open_a11y")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (isArabicUi) "فتح إمكانية الوصول" else "Open Accessibility",
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = titleFont,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        com.example.overlay.MrScreenCaptureAccessibilityService
+                                                            .buildOpenAppInfoIntent(context)
+                                                    )
+                                                }
+                                            },
+                                            color = palette.specialKeyColor.copy(alpha = 0.92f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .border(
+                                                    width = 0.9.dp,
+                                                    color = palette.keyBorderColor,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .testTag("btn_ai_alt_open_app_info")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (isArabicUi) "معلومات التطبيق" else "App info",
+                                                    color = palette.keyTextColor,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = titleFont,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Surface(
                                     onClick = onRetryAlternatives,
-                                    color = palette.accentColor,
+                                    color = if (needsAccessibilityAction) palette.specialKeyColor.copy(alpha = 0.9f) else palette.accentColor,
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
@@ -549,7 +625,7 @@ fun AiProofreadAlternativesOverlay(
                                     ) {
                                         Text(
                                             text = if (isArabicUi) "إعادة المحاولة" else "Try again",
-                                            color = Color.White,
+                                            color = if (needsAccessibilityAction) palette.keyTextColor else Color.White,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = titleFont

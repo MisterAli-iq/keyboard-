@@ -319,7 +319,7 @@ class MrScreenCaptureAccessibilityService : AccessibilityService() {
 
         /**
          * Opens Android Accessibility Settings with standard highlight extras pointing straight to
-         * "ترجمة Mr العائمة (إذن دائم)" so the user can toggle it on in two taps once forever.
+         * "Mr. Keyboard — قراءة الشاشة والترجمة (إذن دائم)" so the user can toggle it on in two taps once forever.
          */
         fun buildOpenAccessibilitySettingsIntent(context: Context): Intent {
             val componentStr = componentName(context).flattenToString()

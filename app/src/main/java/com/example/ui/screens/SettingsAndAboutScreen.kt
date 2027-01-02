@@ -739,6 +739,11 @@ fun SettingsAndAboutScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = EmeraldSuccess
                     )
+                    Text(
+                        text = "لتفعيل إذن قراءة الشاشة للوضع المحلي، استخدم البطاقة الموجودة أعلى الإعدادات داخل «نموذج الذكاء المحلي الكامل».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     AiSuggestionsTestCard(
                         uiState = aiSuggestionsUiState,
                         onTest = onTestAiSuggestions,
@@ -777,6 +782,26 @@ fun SettingsAndAboutScreen(
                         text = "نماذج خط اليد (العربية والإنجليزية) مدمجة تلقائياً داخل «ملف الإضافات الشامل».",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // 5b. Screen Reading & Floating Translation (Mr)
+            item {
+                CollapsibleSettingsCategory(
+                    title = "قراءة الشاشة والترجمة العائمة (Mr)",
+                    summary = "إذن إمكانية الوصول الدائم • إعدادات مربع الترجمة",
+                    icon = AppIcons.GTranslate,
+                    accentColor = EmeraldSuccess,
+                    expanded = expandedCategoryName == SettingsCategoryKey.MR_CAPTURE.name,
+                    onToggle = { toggleCategory(SettingsCategoryKey.MR_CAPTURE) },
+                    testTag = "settings_cat_mr_capture"
+                ) {
+                    MrCaptureSettingsContent(
+                        mr = settings.mrGestureSettings,
+                        onUpdateMrSettings = onUpdateMrGestureSettings,
+                        onSetShowFirstUseHint = onSetMrShowFirstUseHint,
+                        onToggleNotificationShortcut = onToggleMrNotificationShortcut
                     )
                 }
             }

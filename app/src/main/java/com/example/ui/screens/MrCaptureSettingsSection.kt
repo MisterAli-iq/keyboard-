@@ -7,31 +7,20 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.preferences.MrCaptureLanguageSwap
 import com.example.data.preferences.MrCaptureSourceLanguage
 import com.example.data.preferences.MrCaptureTargetLanguage
@@ -53,108 +42,12 @@ internal fun MrCaptureSettingsContent(
     onSetShowFirstUseHint: (Boolean) -> Unit,
     onToggleNotificationShortcut: (Boolean) -> Unit
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val permanentCaptureSupported = remember { MrScreenCaptureAccessibilityService.isSupportedOnDevice() }
-    var permanentCaptureEnabled by remember {
-        mutableStateOf(
-            MrScreenCaptureAccessibilityService.isReady() ||
-                MrScreenCaptureAccessibilityService.isEnabledInSettings(context)
-        )
-    }
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                permanentCaptureEnabled = MrScreenCaptureAccessibilityService.isReady() ||
-                    MrScreenCaptureAccessibilityService.isEnabledInSettings(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // --- 0. Permanent One-Time Screen Capture Permission (Android 11+) ---
         if (permanentCaptureSupported) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (permanentCaptureEnabled) {
-                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("card_mr_permanent_screen_capture")
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "إذن التقاط الشاشة الدائم (مرة واحدة)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = if (permanentCaptureEnabled) "مفعّل دائم ✓" else "غير مفعّل",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (permanentCaptureEnabled) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        )
-                    }
-                    Text(
-                        text = if (permanentCaptureEnabled) {
-                            "النظام يتذكر إذن التقاط الشاشة للترجمة العائمة بشكل دائم ولن يُعاد طلبه مجدداً حتى بعد قفل الشاشة أو إغلاق النافذة."
-                        } else {
-                            "فعّل «ترجمة Mr العائمة (إذن دائم)» مرة واحدة فقط من إمكانية الوصول ليتذكر النظام الإذن دائماً دون تكرار طلب تسجيل الشاشة."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (permanentCaptureEnabled) {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        MrScreenCaptureAccessibilityService.buildOpenAccessibilitySettingsIntent(context)
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_mr_permanent_screen_capture")
-                        ) {
-                            Text("إدارة الإذن الدائم في إمكانية الوصول")
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(
-                                        MrScreenCaptureAccessibilityService.buildOpenAccessibilitySettingsIntent(context)
-                                    )
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_mr_permanent_screen_capture")
-                        ) {
-                            Text("تفعيل دائم مرة واحدة فقط")
-                        }
-                    }
-                }
-            }
+            ScreenReadPermissionStatusCard(testTagPrefix = "mr_capture_perm")
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
         }
 

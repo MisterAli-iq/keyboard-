@@ -161,6 +161,8 @@ import com.example.ui.theme.OrnamentalKeyboardLatinFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -451,10 +453,12 @@ fun ImeKeyboardPanel(
     }
     val locallyHiddenSuggestions = remember { mutableStateListOf<String>() }
 
-    val geminiChatState = geminiChatUiStateFlow?.collectAsState()?.value ?: GeminiChatUiState()
+    val isGeminiChatOpen = remember(geminiChatUiStateFlow) {
+        geminiChatUiStateFlow?.map { it.isOpen }?.distinctUntilChanged()
+    }?.collectAsState(initial = geminiChatUiStateFlow?.value?.isOpen ?: false)?.value ?: false
     var geminiPromptDraft by remember(sessionResetToken) { mutableStateOf("") }
-    LaunchedEffect(geminiChatState.isOpen) {
-        if (geminiChatState.isOpen) {
+    LaunchedEffect(isGeminiChatOpen) {
+        if (isGeminiChatOpen) {
             isTranslateBarOpen = false
             isLiveTranslateEnabled = false
             isFancyFontBarOpen = false
@@ -465,7 +469,7 @@ fun ImeKeyboardPanel(
             geminiPromptDraft = ""
         }
     }
-    val isGeminiChatTypingActive = geminiChatState.isOpen && panelMode == ImePanelMode.KEYS
+    val isGeminiChatTypingActive = isGeminiChatOpen && panelMode == ImePanelMode.KEYS
     val isLiveTranslationActive = !isGeminiChatTypingActive && isTranslateBarOpen && isLiveTranslateEnabled
 
     // Unified Smart Swipe-Delete & Reverse-Restore state (supports normal IME, Live Translate, and Preview/Test mode).
@@ -1500,7 +1504,8 @@ fun ImeKeyboardPanel(
                         .fillMaxWidth()
                 ) {
                     // Interactive Google Gemini Chatbot Drawer above the keyboard keys
-                    if (isGeminiChatTypingActive) {
+                    if (isGeminiChatTypingActive && geminiChatUiStateFlow != null) {
+                        val geminiChatState by geminiChatUiStateFlow.collectAsState()
                         GeminiChatBar(
                             state = geminiChatState,
                             draftPrompt = geminiPromptDraft,
@@ -2083,7 +2088,7 @@ fun ImeKeyboardPanel(
                                             KeyType.ENTER -> {
                                                 if (isGeminiChatTypingActive) {
                                                     val promptToSend = geminiPromptDraft.trim()
-                                                    if (promptToSend.isNotEmpty() && !geminiChatState.isResponding) {
+                                                    if (promptToSend.isNotEmpty() && geminiChatUiStateFlow?.value?.isResponding != true) {
                                                         geminiPromptDraft = ""
                                                         callbacks.onSendGeminiChatMessage(promptToSend)
                                                     }
@@ -2725,280 +2730,6 @@ fun ImeKeyboardPanel(
             .background(if (panelMode == ImePanelMode.EMOJI) Color.White else effectivePalette.backgroundColor)
             .let { if (!isPreviewMode) it.navigationBarsPadding().padding(bottom = 16.dp) else it }
         keyboardSurfaceContent(dockedModifier)
-    }
-}
-
-@Composable
-private fun OneHandedKeyboardStage(
-    modifier: Modifier,
-    isPreviewMode: Boolean,
-    side: OneHandedSide,
-    dockHeightDp: androidx.compose.ui.unit.Dp,
-    outerBackground: Color,
-    palette: KeyboardThemePalette,
-    onFlipSide: () -> Unit,
-    onExpandFullWidth: () -> Unit,
-    onSwitchToFloating: () -> Unit,
-    keyboardContent: @Composable () -> Unit
-) {
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(outerBackground)
-            .let { if (!isPreviewMode) it.navigationBarsPadding().padding(bottom = 16.dp) else it }
-            .testTag("one_handed_keyboard_container")
-    ) {
-        val dockWidth = (maxWidth * 0.19f).coerceIn(52.dp, 88.dp)
-        val keyboardWidth = (maxWidth - dockWidth).coerceAtLeast(220.dp)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (side == OneHandedSide.RIGHT) {
-                OneHandedSideDock(
-                    side = side,
-                    dockWidth = dockWidth,
-                    dockHeight = dockHeightDp,
-                    palette = palette,
-                    onFlipSide = onFlipSide,
-                    onExpandFullWidth = onExpandFullWidth,
-                    onSwitchToFloating = onSwitchToFloating
-                )
-                Box(modifier = Modifier.width(keyboardWidth)) {
-                    keyboardContent()
-                }
-            } else {
-                Box(modifier = Modifier.width(keyboardWidth)) {
-                    keyboardContent()
-                }
-                OneHandedSideDock(
-                    side = side,
-                    dockWidth = dockWidth,
-                    dockHeight = dockHeightDp,
-                    palette = palette,
-                    onFlipSide = onFlipSide,
-                    onExpandFullWidth = onExpandFullWidth,
-                    onSwitchToFloating = onSwitchToFloating
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OneHandedSideDock(
-    side: OneHandedSide,
-    dockWidth: androidx.compose.ui.unit.Dp,
-    dockHeight: androidx.compose.ui.unit.Dp,
-    palette: KeyboardThemePalette,
-    onFlipSide: () -> Unit,
-    onExpandFullWidth: () -> Unit,
-    onSwitchToFloating: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .width(dockWidth)
-            .height(dockHeight)
-            .padding(horizontal = 4.dp, vertical = 10.dp)
-            .testTag("one_handed_side_dock"),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        IconButton(
-            onClick = onExpandFullWidth,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(palette.specialKeyColor)
-                .border(0.8.dp, palette.keyBorderColor, CircleShape)
-                .testTag("btn_one_handed_expand")
-        ) {
-            Icon(
-                imageVector = AppIcons.AspectRatio,
-                contentDescription = "العودة للوضع الكامل",
-                tint = palette.accentColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        IconButton(
-            onClick = onFlipSide,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(palette.specialKeyColor)
-                .border(0.8.dp, palette.keyBorderColor, CircleShape)
-                .testTag("btn_one_handed_flip_side")
-        ) {
-            Icon(
-                imageVector = if (side == OneHandedSide.RIGHT) {
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft
-                } else {
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight
-                },
-                contentDescription = "نقل الكيبورد للجهة الأخرى",
-                tint = palette.keyTextColor,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-
-        IconButton(
-            onClick = onSwitchToFloating,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(palette.specialKeyColor)
-                .border(0.8.dp, palette.keyBorderColor, CircleShape)
-                .testTag("btn_one_handed_to_floating")
-        ) {
-            Icon(
-                imageVector = AppIcons.GridView,
-                contentDescription = "تبديل إلى الكيبورد العائم",
-                tint = palette.hintTextColor,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun FloatingKeyboardStage(
-    modifier: Modifier,
-    isPreviewMode: Boolean,
-    palette: KeyboardThemePalette,
-    savedOffsetXFraction: Float,
-    savedOffsetYDp: Float,
-    onPersistOffset: (Float, Float) -> Unit,
-    onExitFloating: () -> Unit,
-    onSwitchToOneHanded: () -> Unit,
-    keyboardContent: @Composable () -> Unit
-) {
-    val density = LocalDensity.current
-    var offsetXFraction by remember(savedOffsetXFraction) {
-        mutableFloatStateOf(savedOffsetXFraction.coerceIn(0f, 1f))
-    }
-    var liftYDp by remember(savedOffsetYDp) {
-        mutableFloatStateOf(savedOffsetYDp.coerceIn(0f, 96f))
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(Color.Transparent)
-            .let { if (!isPreviewMode) it.navigationBarsPadding() else it }
-            .padding(
-                top = 6.dp,
-                bottom = (if (!isPreviewMode) 16.dp else 6.dp) + liftYDp.dp
-            )
-    ) {
-        val floatingWidth = (maxWidth * 0.86f).coerceIn(260.dp, 368.dp).coerceAtMost(maxWidth - 12.dp)
-        val maxTravelPx = with(density) { (maxWidth - floatingWidth - 12.dp).coerceAtLeast(0.dp).toPx() }
-        val offsetXPx = with(density) { 6.dp.toPx() + offsetXFraction * maxTravelPx }.roundToInt()
-
-        Surface(
-            modifier = Modifier
-                .width(floatingWidth)
-                .offset { IntOffset(offsetXPx, 0) }
-                .border(
-                    width = 1.dp,
-                    color = palette.accentColor.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(18.dp)
-                )
-                .testTag("floating_keyboard_container"),
-            shape = RoundedCornerShape(18.dp),
-            shadowElevation = 10.dp,
-            color = palette.backgroundColor
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                keyboardContent()
-
-                // Compact Floating Drag Handle Bar with Dock Back & One-Handed Quick Actions
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(38.dp)
-                        .background(palette.panelSurfaceColor)
-                        .padding(horizontal = 6.dp)
-                        .pointerInput(maxTravelPx) {
-                            detectDragGestures(
-                                onDragEnd = {
-                                    onPersistOffset(offsetXFraction, liftYDp)
-                                }
-                            ) { change, dragAmount ->
-                                change.consume()
-                                if (maxTravelPx > 1f) {
-                                    offsetXFraction = (offsetXFraction + dragAmount.x / maxTravelPx).coerceIn(0f, 1f)
-                                }
-                                val deltaYDp = dragAmount.y / density.density
-                                liftYDp = (liftYDp - deltaYDp).coerceIn(0f, 96f)
-                            }
-                        }
-                        .testTag("floating_drag_handle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    IconButton(
-                        onClick = onSwitchToOneHanded,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .testTag("btn_floating_to_one_handed")
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.SwapHoriz,
-                            contentDescription = "تبديل إلى وضع اليد الواحدة",
-                            tint = palette.hintTextColor,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(palette.accentColor.copy(alpha = 0.7f))
-                        )
-                        Text(
-                            text = "اسحب للتحريك",
-                            color = palette.hintTextColor,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = CairoFontFamily
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.specialKeyColor)
-                            .clickable(onClick = onExitFloating)
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                            .testTag("btn_floating_dock_back"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = AppIcons.AspectRatio,
-                            contentDescription = "تثبيت الكيبورد",
-                            tint = palette.accentColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "تثبيت",
-                            color = palette.keyTextColor,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = CairoFontFamily
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -6356,9 +6087,17 @@ private fun KeyboardKeyButton(
 
                         completedCleanly = true
                         if (isPullingUp) {
-                            holder.onSpaceVerticalPullRelease(totalDy <= -pullUpTriggerPx)
+                            val triggered = totalDy <= -pullUpTriggerPx
+                            holder.onSpaceVerticalPullRelease(triggered)
+                            if (!triggered) {
+                                holder.onTap()
+                            }
                         } else if (isDraggingHorizontal) {
-                            holder.onSpaceSwipeRelease(abs(totalDx) > 36f, totalDx)
+                            val triggered = abs(totalDx) > 36f
+                            holder.onSpaceSwipeRelease(triggered, totalDx)
+                            if (!triggered) {
+                                holder.onTap()
+                            }
                         } else {
                             holder.onTap()
                         }
@@ -6978,6 +6717,10 @@ private fun AiStatusFloatingToastPill(
         modifier = modifier
     ) {
         val text = statusMessage.orEmpty()
+        val isAccessibilityError = text.contains("إمكانية الوصول") ||
+            text.contains("قراءة الشاشة") ||
+            text.contains("تصوير الشاشة")
+        val context = LocalContext.current
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
@@ -6986,6 +6729,20 @@ private fun AiStatusFloatingToastPill(
                     width = 1.dp,
                     color = palette.accentColor.copy(alpha = 0.75f),
                     shape = RoundedCornerShape(14.dp)
+                )
+                .then(
+                    if (isAccessibilityError) {
+                        Modifier.clickable {
+                            runCatching {
+                                context.startActivity(
+                                    com.example.overlay.MrScreenCaptureAccessibilityService
+                                        .buildOpenAccessibilitySettingsIntent(context)
+                                )
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
                 )
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("ai_status_floating_pill"),
@@ -7008,12 +6765,12 @@ private fun AiStatusFloatingToastPill(
                 )
             }
             Text(
-                text = text,
+                text = if (isAccessibilityError) "$text (اضغط للفتح)" else text,
                 color = palette.keyTextColor,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = CairoFontFamily,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
         }

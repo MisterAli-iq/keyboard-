@@ -6,7 +6,7 @@
     <string name="subtype_english">English (✪Mister Ali لوحة مفاتيح)</string>
     <string name="developer_credit">✪Mister Ali</string>
     <string name="mr_qs_tile_label">ترجمة Mr</string>
-    <string name="mr_accessibility_capture_label">ترجمة Mr العائمة (إذن دائم)</string>
-    <string name="mr_accessibility_capture_summary">التقاط شاشة دائم مرة واحدة للترجمة العائمة دون إعادة طلب الإذن</string>
-    <string name="mr_accessibility_capture_description">يُستخدم فقط لالتقاط لقطة شاشة فورية داخل مربع الترجمة العائمة عند تحريكه أو الضغط عليه، ليحفظ النظام الإذن بشكل دائم مرة واحدة فقط دون إعادة طلب تسجيل الشاشة. لا يقرأ كلمات المرور ولا يجمع أي بيانات في الخلفية.</string>
+    <string name="mr_accessibility_capture_label">Mr. Keyboard — قراءة الشاشة والترجمة (إذن دائم)</string>
+    <string name="mr_accessibility_capture_summary">قراءة المحادثة للردود الذكية المحلية والتقاط الشاشة للترجمة العائمة دون إعادة طلب الإذن</string>
+    <string name="mr_accessibility_capture_description">يُستخدم فقط عند الطلب المباشر لقراءة نص المحادثة لاقتراح الردود الذكية محلياً (عند الضغط المطوّل على زر Ai) أو لالتقاط لقطة شاشة فورية داخل مربع الترجمة العائمة، ليحفظ النظام الإذن بشكل دائم مرة واحدة فقط دون إعادة طلب تسجيل الشاشة. لا يقرأ كلمات المرور أو حقول الإدخال ولا يجمع أي بيانات في الخلفية.</string>
 </resources>
